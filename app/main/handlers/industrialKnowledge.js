@@ -189,7 +189,7 @@ async function extractLibrary(client, { name, paths }, notify) {
         prompt,
         entrylen: '1000',
         concurrency: '2',
-        disableERM: 'true',
+        disableERM: 'false',
       })
       let readback = await readEntries(client, id, '', 5)
       // 某些旧引擎先生成实体，尚未建立可检索条目；仅在这种情况下追加实体条目阶段。
@@ -300,10 +300,20 @@ async function exportLibraryPackage(client, rawId, pickFile) {
 }
 
 function register(win, getClient) {
-  const { ipcMain, dialog } = require('electron')
+  const { ipcMain, dialog, app, safeStorage } = require('electron')
   const { assertTrustedAppSender } = require('../security')
   const { isNewMemfit } = require('../desktopEdition')
   if (!isNewMemfit()) return
+  const runtime = require('./industrialKnowledgeRuntime').createKnowledgeRuntime(
+    {
+      directory: path.join(app.getPath('userData'), 'industrial-knowledge'),
+      safeStorage,
+      onProgress(job) {
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('industrial-job-changed', job)
+      },
+    },
+    { rpc, readEntries, validId, PENDING, requireLocalEngine, runFixedPlugin, describeFile, libraryName },
+  )
   const handle = (channel, work) =>
     ipcMain.handle(channel, (event, params) => {
       assertTrustedAppSender(event, channel)
@@ -313,6 +323,35 @@ function register(win, getClient) {
       return work(event, getClient(), params)
     })
   handle('industrial-knowledge-list', (_, client) => listLibraries(client))
+  handle('industrial-model-embedding-get', () => runtime.models.getSettings())
+  handle('industrial-model-embedding-set', (_e, _c, p) => runtime.models.setSettings(p))
+  handle('industrial-model-embedding-test', () => runtime.models.probe())
+  handle('industrial-model-chat-get', (_e, c) => runtime.models.getChatSettings(c, rpc))
+  handle('industrial-model-chat-set', async (_e, c, p) => {
+    await runtime.models.setChatSettings(p)
+    return runtime.models.getChatSettings(c, rpc)
+  })
+  handle('industrial-model-chat-test', async (_e, c) => {
+    const m = await runtime.models.openChat(c, rpc)
+    await m.chat([{ role: 'user', content: '连接测试。请回复“就绪”。' }])
+    return { model: m.model }
+  })
+  handle('industrial-jobs-list', () => runtime.jobs.list())
+  handle('industrial-jobs-pause', (_e, _c, id) => runtime.jobs.cancel(id))
+  handle('industrial-jobs-retry', (_e, c, id) => runtime.retry(c, id))
+  handle('industrial-library-answer', (_e, c, p) => runtime.ask(c, p))
+  handle('industrial-library-inspect', (_e, c, p) => runtime.inspect(c, p.id, p.tab, p.page, p.keyword))
+  handle('industrial-library-graph', (_e, c, p) => runtime.graph(c, p.id, p.selectedIds, p.depth))
+  const dependencyTools = require('./industrialKnowledgeDependencies').createDependencyTools(rpc)
+  handle('industrial-dependencies-list', (_e, c) => dependencyTools.list(c))
+  handle('industrial-dependencies-install', (_e, c, name) => {
+    requireLocalEngine(c)
+    return dependencyTools.install(c, name)
+  })
+  handle('industrial-local-embedding-start', (_e, c) => {
+    requireLocalEngine(c)
+    return dependencyTools.startLocalEmbedding(c)
+  })
   const filters = [{ name: 'Memfit 知识库包', extensions: ['rag'] }]
   handle('industrial-library-import', (_, client, params) =>
     importLibraryPackage(client, params?.name, () =>
@@ -334,7 +373,7 @@ function register(win, getClient) {
   handle('industrial-knowledge-extract', (event, client, params) => {
     const id = params?.requestId
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(id)) throw new Error('萃取请求标识无效。')
-    return extractLibrary(client, params, (message) => {
+    return runtime.begin(client, params, (message) => {
       if (!event.sender.isDestroyed()) event.sender.send('industrial-knowledge-progress', { requestId: id, message })
     })
   })
@@ -347,4 +386,14 @@ module.exports.knowledgeService = {
   extractLibrary,
   importLibraryPackage,
   exportLibraryPackage,
+}
+module.exports.runtimePorts = {
+  rpc,
+  readEntries,
+  validId,
+  PENDING,
+  requireLocalEngine,
+  runFixedPlugin,
+  describeFile,
+  libraryName,
 }

@@ -10,7 +10,31 @@ export interface DrawingInfo {
   name: string
   result: string
 }
+export type WorkAction = 'scope' | 'tasks' | 'knowledge' | 'binding' | 'review-sheet'
+export interface WorkMessage {
+  id: string
+  at: string
+  role: 'user' | 'assistant'
+  text: string
+  mode: 'question' | 'sources' | 'answer' | 'workflow' | 'notice'
+  libraryIds?: string[]
+  attachments?: string[]
+  scene?: string
+  model?: string
+  sources?: { id: string; libraryId: string; title: string; text: string; page?: number }[]
+  actions?: WorkAction[]
+}
+export interface WorkEvent {
+  id: string
+  at: string
+  stage: 'drawing' | 'rules' | 'cards' | 'pdf'
+  title: string
+  state: 'running' | 'done' | 'waiting' | 'failed' | 'info'
+  detail?: string
+}
 export interface WorkSession {
+  messages?: WorkMessage[]
+  events?: WorkEvent[]
   reviewLookups?: BatchLookup[]
   id: string
   updated: number

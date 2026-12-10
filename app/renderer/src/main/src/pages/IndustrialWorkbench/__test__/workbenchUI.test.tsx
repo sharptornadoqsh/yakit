@@ -1,10 +1,12 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createWorkflow, evaluateCard, recordArtifact } from '../cardWorkflow'
 import type { WorkSession } from '../sessionData'
 import type * as SessionData from '../sessionData'
 import { readSessions, saveSession } from '../sessionData'
 import { listLibraries, searchLibraryEntries, extractLibrary } from '../engineAdapter'
+import * as engine from '../engineAdapter'
+import type { JobView } from '../industrialServices'
 import { buildBatchReviewSheet } from '../batchReviewSheet'
 import * as records from '../cardRecords'
 import IndustrialWorkbench from '../IndustrialWorkbench'
@@ -16,7 +18,25 @@ vi.mock('../sessionData', async (load) => ({
   readSessions: vi.fn(),
   saveSession: vi.fn(),
 }))
-vi.mock('../engineAdapter', () => ({ listLibraries: vi.fn(), searchLibraryEntries: vi.fn(), extractLibrary: vi.fn() }))
+vi.mock('../engineAdapter', () => ({
+  listLibraries: vi.fn(),
+  searchLibraryEntries: vi.fn(),
+  extractLibrary: vi.fn(),
+  listExtractionJobs: vi.fn(async () => []),
+  onExtractionJob: vi.fn(() => () => undefined),
+  pauseExtractionJob: vi.fn(),
+  retryExtractionJob: vi.fn(),
+  inspectLibrary: vi.fn(async () => ({ rows: [], total: 0, page: 1, pageSize: 20 })),
+  askKnowledge: vi.fn(),
+  getEmbeddingSettings: vi.fn(),
+  setEmbeddingSettings: vi.fn(),
+  testEmbedding: vi.fn(),
+  getChatSettings: vi.fn(),
+  setChatSettings: vi.fn(),
+  testChat: vi.fn(),
+  importLibraryPackage: vi.fn(),
+  exportLibraryPackage: vi.fn(),
+}))
 
 const entry: SourceEntry = {
   id: 'r1',
@@ -94,6 +114,132 @@ afterAll(() => {
 afterEach(cleanup)
 
 describe('工控工作台', () => {
+  it('工艺对话仅查本批选库，保留可核对原文及来源；重新打开仍可回看', async () => {
+    const s = preparedSession()
+    vi.mocked(readSessions).mockResolvedValueOnce([s])
+    vi.mocked(engine.askKnowledge).mockResolvedValueOnce({
+      mode: 'sources',
+      answer: '',
+      notice: '当前没有可用的聊天模型',
+      sources: [entry],
+    })
+    render(<IndustrialWorkbench />)
+    await screen.findByText('已恢复本机批次')
+    fireEvent.change(screen.getByRole('textbox', { name: '工艺消息' }), { target: { value: '核对本件范围依据' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    const log = within(screen.getByRole('log', { name: '本批对话' }))
+    expect(await log.findByText(/当前没有可用的聊天模型/)).toBeTruthy()
+    expect(engine.askKnowledge).toHaveBeenCalledWith(['active'], '核对本件范围依据', false)
+    expect(log.getByText(/第 1 页/)).toBeTruthy()
+    const saved = vi.mocked(saveSession).mock.calls.at(-1)![0]
+    expect(saved.messages?.map((m) => m.role)).toEqual(['user', 'assistant'])
+    expect(saved.messages?.[1].sources?.[0].id).toBe('r1')
+    cleanup()
+    vi.mocked(readSessions).mockResolvedValueOnce([structuredClone(saved)])
+    render(<IndustrialWorkbench />)
+    expect(await screen.findByText(/当前没有可用的聊天模型/)).toBeTruthy()
+    expect(engine.askKnowledge).toHaveBeenCalledTimes(1)
+  })
+  it('主动勾选模型才请求生成；答复混入未选库引用则不展示模型表述', async () => {
+    vi.mocked(readSessions).mockResolvedValueOnce([preparedSession()])
+    vi.mocked(engine.askKnowledge).mockResolvedValueOnce({
+      mode: 'answer',
+      answer: '未核对的工程结论',
+      sources: [entry, { ...entry, libraryId: 'outside' }],
+      model: '测试模型',
+    })
+    render(<IndustrialWorkbench />)
+    await screen.findByText('已恢复本机批次')
+    fireEvent.click(screen.getByRole('checkbox', { name: '使用引擎聊天模型' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '工艺消息' }), { target: { value: '图号有什么要求？' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await screen.findByText(/未生成模型回答/)
+    expect(engine.askKnowledge).toHaveBeenCalledWith(['active'], '图号有什么要求？', true)
+    expect(screen.queryByText('未核对的工程结论')).toBeNull()
+    expect(vi.mocked(saveSession).mock.calls.at(-1)![0].messages?.at(-1)?.sources).toHaveLength(1)
+  })
+  it('知识库浏览分别查询实体和向量，切换浏览库不改变本批知识引用', async () => {
+    vi.mocked(readSessions).mockResolvedValueOnce([preparedSession()])
+    vi.mocked(listLibraries).mockResolvedValueOnce([
+      { id: 'active', name: '现行规程' },
+      { id: 'another', name: '样例资料' },
+    ])
+    vi.mocked(engine.inspectLibrary).mockImplementation(async (id, tab, page = 1) => ({
+      pageSize: 20,
+      page,
+      total: 1,
+      rows: [{ id: tab + '1', title: id + ' · ' + tab, text: '原始摘要' }],
+    }))
+    render(<IndustrialWorkbench />)
+    await screen.findByText('已恢复本机批次')
+    fireEvent.click(screen.getByRole('button', { name: '知识库管理' }))
+    fireEvent.change(screen.getByLabelText('浏览知识库'), { target: { value: 'another' } })
+    fireEvent.click(screen.getByRole('button', { name: '实体' }))
+    expect(await screen.findByText('another · entities')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '向量摘要' }))
+    expect(await screen.findByText('another · vectors')).toBeTruthy()
+    expect(screen.getByText('本批已选：现行规程')).toBeTruthy()
+  })
+  it('萃取历史展示中断检查点，普通重试与必须重建分别处理', async () => {
+    const j: JobView = {
+      id: 'J1',
+      name: '演练库',
+      configVersion: 'cfg1',
+      status: 'interrupted',
+      stage: 'checking_source',
+      updatedAt: '2026-12-10T01:01:00Z',
+      createdAt: '2026-12-10T01:00:00Z',
+      currentFileIndex: 1,
+      totalFiles: 2,
+      verifiedFiles: 1,
+      cancelRequested: false,
+      lastError: '进程中断',
+      files: [],
+      events: [{ at: '2026-12-10T01:00:01Z', stage: 'verifying', message: '首个文件已回读' }],
+    }
+    vi.mocked(engine.listExtractionJobs).mockResolvedValue([j])
+    let notify: (job: JobView) => void = () => undefined
+    vi.mocked(engine.onExtractionJob).mockImplementation((fn) => {
+      notify = fn
+      return () => {}
+    })
+    render(<IndustrialWorkbench />)
+    await screen.findByText('尚未建立批次')
+    fireEvent.click(screen.getByRole('button', { name: '萃取历史' }))
+    const main = within(screen.getByRole('main'))
+    expect(await main.findByText('上次运行中断')).toBeTruthy()
+    fireEvent.click(main.getByRole('button', { name: '核对检查点并继续' }))
+    await waitFor(() => expect(engine.retryExtractionJob).toHaveBeenCalledWith('J1'))
+    const changed: JobView = { ...j, status: 'needs_rebuild', lastError: '检查点不一致' }
+    await act(async () => {
+      notify(changed)
+    })
+    expect(main.getByText('需新建任务')).toBeTruthy()
+    expect(main.queryByRole('button', { name: '核对检查点并继续' })).toBeNull()
+    expect(main.getByRole('button', { name: '新建萃取任务' })).toBeTruthy()
+  })
+  it('模型页只读取配置，未显式测试不会发探测，不把凭据写入会话', async () => {
+    vi.mocked(engine.getEmbeddingSettings).mockResolvedValue({
+      mode: 'custom',
+      baseUrl: 'http://127.0.0.1:18000/v1',
+      model: 'local',
+      dimension: 64,
+      revision: 'v1',
+      hasKey: true,
+      profileId: 'cfg1',
+    })
+    vi.mocked(engine.getChatSettings).mockResolvedValue({ baseUrl: '', model: '', hasKey: false, source: 'none' })
+    vi.mocked(engine.testEmbedding).mockResolvedValue({ model: 'local', dimension: 64 })
+    render(<IndustrialWorkbench />)
+    await screen.findByText('尚未建立批次')
+    fireEvent.click(screen.getByRole('button', { name: '模型与连接' }))
+    await screen.findByText('当前配置标识：cfg1')
+    expect(engine.testEmbedding).not.toHaveBeenCalled()
+    expect(engine.testChat).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '用短文本测试已保存配置' }))
+    expect(await screen.findByText(/返回 64 维向量/)).toBeTruthy()
+    expect(saveSession).not.toHaveBeenCalled()
+  })
   it('从空库引导导入：暂选文件不是上传，萃取回读不自动选用于本批', async () => {
     vi.mocked(listLibraries)
       .mockResolvedValueOnce([])
@@ -275,6 +421,7 @@ describe('工控工作台', () => {
       fireEvent.click(bundle)
       await waitFor(() => expect(screen.getAllByText(/需要重新复核/).length).toBeGreaterThan(0))
       await waitFor(() => expect(bundle.hasAttribute('disabled')).toBe(true))
+      fireEvent.click(screen.getByRole('button', { name: '@现行规程' }))
       fireEvent.click(screen.getByRole('checkbox', { name: '现行规程' }))
       fireEvent.click(screen.getByRole('checkbox', { name: '其他库' }))
       await waitFor(() => expect(screen.queryByRole('button', { name: '打印本卡' })).toBeNull())

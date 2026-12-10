@@ -1,8 +1,8 @@
-export {}
+import type { ExtractionOptions, IndustrialServices } from './industrialServices'
 
 declare global {
   interface Window {
-    industrialDesktop?: {
+    industrialDesktop?: IndustrialServices & {
       ready(): void
       onConnected(callback: () => void): void
       listLibraries(): Promise<{ id: string; name: string }[]>
@@ -21,7 +21,12 @@ declare global {
         }[]
       >
       identifyDrawing(file: File): Promise<{ drawingNumber: string; name: string; page: number; sourceName: string }[]>
-      extractLibrary(name: string, files: File[], onProgress: (message: string) => void): Promise<void>
+      extractLibrary(
+        name: string,
+        files: File[],
+        onProgress: (message: string) => void,
+        options?: ExtractionOptions,
+      ): Promise<void>
       exportPdf(): Promise<boolean>
     }
   }

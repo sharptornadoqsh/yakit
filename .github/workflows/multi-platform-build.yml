@@ -272,6 +272,14 @@ jobs:
               if: ${{ inputs.legacy }}
               working-directory: ./
 
+            - name: 验证工控流程、知识库与桌面接口
+              if: ${{ inputs.version == 'new-memfit' }}
+              shell: bash
+              run: |
+                  node node_modules/vitest/vitest.mjs run app/main/__test__/industrial*.test.js app/main/__test__/newMemfitEdition.test.js --maxWorkers=2
+                  cd app/renderer/src/main
+                  node node_modules/vitest/vitest.mjs run src/pages/IndustrialWorkbench --maxWorkers=2
+
             - name: Resolve CLI edition
               run: |
                   case "${{ inputs.version }}" in
