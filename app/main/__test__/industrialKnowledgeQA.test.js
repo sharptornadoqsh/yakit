@@ -43,3 +43,28 @@ it('无模型或无人授权发送给模型时只展示实际命中；无证据�
   expect((await askKnowledge({ ids: ['7'], question: '图号', useModel: true }, p)).sources).toEqual([])
   expect(p.chat).not.toHaveBeenCalled()
 })
+it('分别记录每个库实际执行的检索路径；空的向量结果不冒充关键词回退', async () => {
+  const p = ports()
+  p.semantic.mockImplementation(async ({ ID }) => (ID === '8' ? null : []))
+  p.keyword.mockResolvedValue([{ ...row, libraryId: '8' }])
+  const result = await askKnowledge({ ids: ['7', '8'], question: '编号', useModel: false }, p)
+  expect(result.retrieval).toEqual([
+    { libraryId: '7', method: 'semantic' },
+    { libraryId: '8', method: 'keyword' },
+  ])
+  expect(result.sources).toEqual([{ ...row, libraryId: '8' }])
+  expect(p.keyword.mock.calls.every(([library]) => library.ID === '8')).toBe(true)
+  expect(p.chat).not.toHaveBeenCalled()
+  p.keyword.mockResolvedValue([])
+  expect(await askKnowledge({ ids: ['8'], question: '图号' }, p)).toMatchObject({
+    retrieval: [{ libraryId: '8', method: 'keyword' }],
+    sources: [],
+  })
+})
+it('语义检索异常保留报错，不转为没有依据的命中或改用关键词', async () => {
+  const p = ports()
+  p.semantic.mockRejectedValue(new Error('绑定的服务离线'))
+  await expect(askKnowledge({ ids: ['7'], question: '编号' }, p)).rejects.toThrow('绑定的服务离线')
+  expect(p.keyword).not.toHaveBeenCalled()
+  expect(p.chat).not.toHaveBeenCalled()
+})

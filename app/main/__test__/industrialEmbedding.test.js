@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import { runInNewContext } from 'node:vm'
 import { createEmbeddingService, endpoint, privateTarget } from '../handlers/industrialEmbedding'
 
 let dir, server, model, url, serve, calls
@@ -47,6 +49,63 @@ afterEach(async () => {
 })
 
 describe('工控内网模型配置', () => {
+  it('引擎未连接也能读写、重开并实测两套独立配置，未配置服务不发送请求', async () => {
+    const win = { webContents: { mainFrame: {} } },
+      handlers = new Map(),
+      event = { sender: win.webContents, senderFrame: win.webContents.mainFrame }
+    const getClient = vi.fn(() => {
+      throw new Error('Engine disconnected')
+    })
+    const file = path.resolve('app/main/handlers/industrialKnowledge.js'),
+      load = createRequire(file),
+      module = { exports: {} }
+    const deps = {
+      electron: { ipcMain: { handle: (k, fn) => handlers.set(k, fn) }, app: { getPath: () => dir }, safeStorage },
+      '../desktopEdition': { isNewMemfit: () => true },
+      '../security': { assertTrustedAppSender: vi.fn() },
+    }
+    runInNewContext(await fs.readFile(file, 'utf8'), { module, require: (id) => deps[id] || load(id) })
+    module.exports(win, getClient)
+    const invoke = (name, input) => handlers.get('industrial-model-' + name)(event, input)
+    expect((await invoke('embedding-get')).mode).toBe('unconfigured')
+    const initial = await invoke('chat-get')
+    expect(initial.source).toBe('none')
+    expect(initial.useEngine).not.toBe(true)
+    expect(getClient).toHaveBeenCalledTimes(1)
+    getClient.mockClear()
+    await invoke('embedding-set', options())
+    await invoke('chat-set', { model: 'chat-only', baseUrl: url })
+    module.exports(win, getClient)
+    expect((await invoke('embedding-get')).model).toBe('fixture')
+    expect(await invoke('chat-get')).toMatchObject({ source: 'workbench', model: 'chat-only' })
+    expect(calls).toHaveLength(0)
+    expect(await invoke('embedding-test')).toEqual({ model: 'fixture', dimension: 2 })
+    serve = (_body, res) => res.end(JSON.stringify({ choices: [{ message: { content: '就绪' } }] }))
+    expect(await invoke('chat-test')).toEqual({ model: 'chat-only' })
+    expect(calls.map(([route, body]) => [route, body.model])).toEqual([
+      ['/v1/embeddings', 'fixture'],
+      ['/v1/chat/completions', 'chat-only'],
+    ])
+    expect(getClient).not.toHaveBeenCalled()
+    expect(() => handlers.get('industrial-model-chat-get')({ ...event, senderFrame: {} })).toThrow('工控主窗口')
+    expect(() => handlers.get('industrial-knowledge-list')(event)).toThrow('Engine disconnected')
+    expect(await invoke('chat-set', { useEngine: true })).toMatchObject({ source: 'none', useEngine: true })
+    module.exports(win, getClient)
+    expect(await invoke('chat-get')).toMatchObject({ source: 'none', useEngine: true, model: '', hasKey: false })
+    await expect(invoke('chat-test')).rejects.toThrow('未配置')
+    expect(calls).toHaveLength(2)
+    expect((await invoke('embedding-get')).model).toBe('fixture')
+    await invoke('chat-set', { baseUrl: url, model: 'chat-again' })
+    module.exports(win, getClient)
+    const restored = await invoke('chat-get')
+    expect(restored).toMatchObject({ source: 'workbench', model: 'chat-again' })
+    expect(restored.useEngine).not.toBe(true)
+  })
+  it('引擎管理的向量配置不冒充已独立测试的内网配置', async () => {
+    await model.setSettings({ mode: 'engine' })
+    await expect(model.probe()).rejects.toThrow('引擎管理')
+    expect(calls).toHaveLength(0)
+  })
   it('未选服务不会放行，保存不发送资料；回环测试检查实际维度和返回索引', async () => {
     expect((await model.getSettings()).mode).toBe('unconfigured')
     await expect(model.probe()).rejects.toThrow('匹配')

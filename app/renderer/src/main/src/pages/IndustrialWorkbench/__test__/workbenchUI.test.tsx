@@ -150,13 +150,59 @@ describe('工控工作台', () => {
     })
     render(<IndustrialWorkbench />)
     await screen.findByText('已恢复本机批次')
-    fireEvent.click(screen.getByRole('checkbox', { name: '使用引擎聊天模型' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '使用大模型回答' }))
     fireEvent.change(screen.getByRole('textbox', { name: '工艺消息' }), { target: { value: '图号有什么要求？' } })
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
     await screen.findByText(/未生成模型回答/)
     expect(engine.askKnowledge).toHaveBeenCalledWith(['active'], '图号有什么要求？', true)
     expect(screen.queryByText('未核对的工程结论')).toBeNull()
     expect(vi.mocked(saveSession).mock.calls.at(-1)![0].messages?.at(-1)?.sources).toHaveLength(1)
+  })
+  it('对话中配置大模型保留问题草稿，知识库入口直接配置嵌入且不丢待导入文件', async () => {
+    vi.mocked(listLibraries).mockResolvedValueOnce([])
+    vi.mocked(engine.getChatSettings).mockResolvedValue({ source: 'none', baseUrl: '', model: '', hasKey: false })
+    vi.mocked(engine.getEmbeddingSettings).mockResolvedValue({
+      mode: 'unconfigured',
+      baseUrl: '',
+      model: '',
+      dimension: 0,
+      revision: '',
+      hasKey: false,
+      profileId: '',
+    })
+    render(<IndustrialWorkbench />)
+    await screen.findByText('尚未建立批次')
+    const draft = screen.getByRole('textbox', { name: '工艺消息' }) as HTMLTextAreaElement
+    fireEvent.change(draft, { target: { value: '待确认的图号' } })
+    fireEvent.click(screen.getByRole('button', { name: '配置大模型' }))
+    let dialog = within(await screen.findByRole('dialog', { name: '模型配置' }))
+    expect(dialog.getByRole('button', { name: '大语言模型（LLM）' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(dialog.getByRole('button', { name: '关闭模型配置' }))
+    expect(draft.value).toBe('待确认的图号')
+    fireEvent.click(screen.getByRole('button', { name: '打开资料导入与萃取' }))
+    const file = new File(['本地资料'], '本批资料.txt')
+    const input = screen.getByLabelText('资料文件') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: '设置检索模型' }))
+    dialog = within(await screen.findByRole('dialog', { name: '模型配置' }))
+    expect(dialog.getByRole('button', { name: '嵌入模型（Embedding）' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(dialog.getByRole('button', { name: '关闭模型配置' }))
+    expect((screen.getByLabelText('资料文件') as HTMLInputElement).files?.[0]).toBe(file)
+    expect(engine.testEmbedding).not.toHaveBeenCalled()
+    expect(engine.testChat).not.toHaveBeenCalled()
+  })
+  it('新批次默认沿用工控制卡场景，执行模式的人工复核选择写入本批', async () => {
+    render(<IndustrialWorkbench />)
+    await screen.findByText('尚未建立批次')
+    expect(screen.getByRole('button', { name: '场景 · 工控' })).toBeTruthy()
+    fireEvent.change(screen.getByRole('combobox', { name: '发送方式' }), { target: { value: 'workflow' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '工艺引用复核方式' }), { target: { value: 'manual' } })
+    await waitFor(() =>
+      expect(saveSession).toHaveBeenCalledWith(
+        expect.objectContaining({ scene: 'drawing-cards', reuseReviewed: false }),
+      ),
+    )
+    expect(engine.askKnowledge).not.toHaveBeenCalled()
   })
   it('知识库浏览分别查询实体和向量，切换浏览库不改变本批知识引用', async () => {
     vi.mocked(readSessions).mockResolvedValueOnce([preparedSession()])
@@ -233,10 +279,11 @@ describe('工控工作台', () => {
     render(<IndustrialWorkbench />)
     await screen.findByText('尚未建立批次')
     fireEvent.click(screen.getByRole('button', { name: '模型与连接' }))
-    await screen.findByText('当前配置标识：cfg1')
+    fireEvent.click(await screen.findByRole('button', { name: '嵌入模型（Embedding）' }))
+    await screen.findByDisplayValue('local')
     expect(engine.testEmbedding).not.toHaveBeenCalled()
     expect(engine.testChat).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '用短文本测试已保存配置' }))
+    fireEvent.click(screen.getByRole('button', { name: '测试嵌入模型连接' }))
     expect(await screen.findByText(/返回 64 维向量/)).toBeTruthy()
     expect(saveSession).not.toHaveBeenCalled()
   })

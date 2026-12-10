@@ -1,0 +1,69 @@
+.settings {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.choices,
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.choices button {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  text-align: left;
+  align-content: start;
+  border-radius: 9px;
+}
+.choices button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: #edf3ff;
+  color: var(--accent);
+}
+.tag {
+  justify-self: start;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #eef0f4;
+  color: #42516b;
+}
+.form {
+  display: grid;
+  gap: 8px;
+}
+.form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 14px;
+}
+.form legend {
+  font-size: 17px;
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+.form p,
+.error {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.form .check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.error {
+  color: #983c28;
+}

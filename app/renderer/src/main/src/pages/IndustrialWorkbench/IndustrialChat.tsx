@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { defaultScenario, getScenario, listScenarios } from './scenarioCatalog'
+import { getScenario } from './scenarioCatalog'
+import IndustrialResourcePicker, { type ResourceTab } from './IndustrialResourcePicker'
 import type { WorkAction, WorkSession } from './sessionData'
 import styles from './IndustrialWorkbench.module.scss'
 
@@ -12,6 +13,8 @@ export interface ChatProps {
   attach: (files: File[]) => void
   send: (text: string, mode: 'question' | 'workflow', useModel: boolean) => void
   action: (name: WorkAction) => void
+  configureModel: () => void
+  setReuseReviewed: (reuse: boolean) => void
 }
 
 const actionLabels: Record<WorkAction, string> = {
@@ -30,24 +33,34 @@ export default function IndustrialChat({
   attach,
   send,
   action,
+  configureModel,
+  setReuseReviewed,
 }: ChatProps) {
   const [draft, setDraft] = useState('')
   const [mode, setMode] = useState<'question' | 'workflow'>('question')
   const [useModel, setUseModel] = useState(false)
-  const [picker, setPicker] = useState<'scene' | 'library' | null>(null)
+  const [picker, setPicker] = useState<ResourceTab | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const composer = useRef<HTMLDivElement>(null)
+  const draftInput = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const messages = session.messages || []
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }, [messages.length])
-  const scenes = () => {
-    try {
-      return listScenarios()
-    } catch {
-      return [defaultScenario]
+  useEffect(() => {
+    if (!picker) return
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !composer.current?.contains(event.target)) setPicker(null)
     }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [picker])
+  const closePicker = () => {
+    setPicker(null)
+    draftInput.current?.focus()
   }
+  const consumeMention = () => setDraft((value) => value.replace(/@$/, ''))
   const submit = () => {
     const query = draft.trim()
     if (disabled || (!query && mode === 'question')) return
@@ -65,7 +78,7 @@ export default function IndustrialChat({
             </div>
             <p className={styles.kicker}>工控 / 图纸与工艺</p>
             <h2>今天核对哪套图纸？</h2>
-            <p>附上图纸，指定场景和知识库。你可以先查原文，也可以按件制卡。</p>
+            <p>选知识库查依据，或附上图纸按件制卡。输入 @ 可以引用本批资源。</p>
             <div className={styles.actions}>
               <button
                 type="button"
@@ -95,10 +108,10 @@ export default function IndustrialChat({
               {m.role === 'user'
                 ? '我'
                 : m.mode === 'sources'
-                  ? '工艺助手 · 原文检索'
-                  : m.mode === 'answer'
-                    ? '工艺助手 · 所选库问答'
-                    : '工艺助手 · 任务反馈'}
+                ? '工艺助手 · 原文检索'
+                : m.mode === 'answer'
+                ? '工艺助手 · 所选库问答'
+                : '工艺助手 · 任务反馈'}
               <time dateTime={m.at}>
                 {new Date(m.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
               </time>
@@ -107,9 +120,7 @@ export default function IndustrialChat({
             {m.role === 'user' && (m.scene || m.libraryIds?.length) && (
               <div className={styles.tokens}>
                 {m.scene && <span>@{getScenario(m.scene).title || m.scene}</span>}
-                {m.libraryIds?.map((id) => (
-                  <span key={id}>@{libraries.find((l) => l.id === id)?.name || id}</span>
-                ))}
+                {m.libraryIds?.map((id) => <span key={id}>@{libraries.find((l) => l.id === id)?.name || id}</span>)}
               </div>
             )}
             {m.model && <small>回答模型：{m.model}</small>}
@@ -137,139 +148,155 @@ export default function IndustrialChat({
           </article>
         ))}
       </div>
-      <form
-        className={styles.composer}
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <div className={styles.tokens}>
-          <button
-            type="button"
-            disabled={disabled || !!session.flow}
-            aria-expanded={picker === 'scene'}
-            onClick={() => setPicker((p) => (p === 'scene' ? null : 'scene'))}
-          >
-            @{session.scene ? getScenario(session.scene).title : '选择场景'}
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-expanded={picker === 'library'}
-            onClick={() => setPicker((p) => (p === 'library' ? null : 'library'))}
-          >
-            @
-            {session.libraryIds.length
-              ? session.libraryIds.map((id) => libraries.find((l) => l.id === id)?.name || id).join('、')
-              : '选择知识库'}
-          </button>
-        </div>
+      <div ref={composer} className={styles.composerHost}>
         {picker && (
-          <div className={styles.mentionPanel} aria-label={picker === 'scene' ? '场景选择' : '知识库选择'}>
-            {picker === 'scene' ? (
-              scenes().map((s) => (
-                <button
-                  type="button"
-                  key={s.id}
-                  disabled={disabled || !!session.flow}
-                  onClick={() => {
-                    pickScene(s.id)
-                    setDraft((value) => value.replace(/@$/, ''))
-                    setPicker(null)
-                  }}
-                >
-                  {s.title} · 修订 {s.revision}
-                </button>
-              ))
-            ) : (
-              <>
-                {libraries.map((l) => (
-                  <label key={l.id}>
-                    <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={session.libraryIds.includes(l.id)}
-                      onChange={() => {
-                        toggleLibrary(l.id)
-                        setDraft((value) => value.replace(/@$/, ''))
-                      }}
-                    />
-                    {l.name}
-                  </label>
-                ))}
-                {!libraries.length && (
-                  <button type="button" onClick={() => action('knowledge')}>
-                    还没有可选知识库，打开资料导入
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
-        <label className={styles.composeLabel}>
-          <span className={styles.srOnly}>工艺消息</span>
-          <textarea
-            rows={3}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              if (e.target.value.endsWith('@')) setPicker('library')
+          <IndustrialResourcePicker
+            tab={picker}
+            onTab={setPicker}
+            session={session}
+            libraries={libraries}
+            disabled={disabled}
+            pickScene={(id) => {
+              consumeMention()
+              pickScene(id)
             }}
-            placeholder={
-              mode === 'question' ? '询问材料、图号或条款；发送前请选择知识库…' : '描述本批制卡任务，按已核定范围执行…'
-            }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault()
-                submit()
-              }
+            toggleLibrary={(id) => {
+              consumeMention()
+              toggleLibrary(id)
             }}
+            pickFiles={() => {
+              consumeMention()
+              fileInput.current?.click()
+            }}
+            openKnowledge={() => action('knowledge')}
+            close={closePicker}
           />
-        </label>
-        {!!session.drawings.length && (
+        )}
+        <form
+          className={styles.composer}
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
           <div className={styles.tokens}>
-            {session.drawings.map((f, i) => (
-              <span key={i}>图纸 · {f.name}</span>
-            ))}
+            <button
+              type="button"
+              aria-expanded={picker !== null}
+              onClick={() => setPicker((p) => (p ? null : 'scene'))}
+            >
+              @ 引用资源
+            </button>
+            <button
+              type="button"
+              disabled={disabled || !!session.flow}
+              aria-expanded={picker === 'scene'}
+              onClick={() => setPicker((p) => (p === 'scene' ? null : 'scene'))}
+            >
+              场景 · {session.scene ? getScenario(session.scene).title : '选择场景'}
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              aria-expanded={picker === 'library'}
+              onClick={() => setPicker((p) => (p === 'library' ? null : 'library'))}
+            >
+              @
+              {session.libraryIds.length
+                ? session.libraryIds.map((id) => libraries.find((l) => l.id === id)?.name || id).join('、')
+                : '选择知识库'}
+            </button>
           </div>
-        )}
-        <div className={styles.composeFooter}>
-          <input
-            ref={fileInput}
-            hidden
-            type="file"
-            aria-label="对话附件"
-            accept=".pdf,.json"
-            multiple
-            disabled={disabled || !!session.flow}
-            onChange={(e) => {
-              const files = Array.from(e.target.files || [])
-              e.target.value = ''
-              attach(files)
-            }}
-          />
-          <button type="button" disabled={disabled || !!session.flow} onClick={() => fileInput.current?.click()}>
-            ＋ 附件
-          </button>
-          <label>
-            <span className={styles.srOnly}>发送方式</span>
-            <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-              <option value="question">所选库问答</option>
-              <option value="workflow">执行工艺流程</option>
-            </select>
+          <label className={styles.composeLabel}>
+            <span className={styles.srOnly}>工艺消息</span>
+            <textarea
+              ref={draftInput}
+              rows={3}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                if (e.target.value.endsWith('@')) setPicker('scene')
+              }}
+              placeholder={
+                mode === 'question'
+                  ? '询问材料、图号或条款；发送前请选择知识库…'
+                  : '描述本批制卡任务，按已核定范围执行…'
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault()
+                  submit()
+                }
+              }}
+            />
           </label>
-          {mode === 'question' && (
-            <label className={styles.modelToggle}>
-              <input type="checkbox" checked={useModel} onChange={(e) => setUseModel(e.target.checked)} />
-              使用引擎聊天模型
-            </label>
+          {!!session.drawings.length && (
+            <div className={styles.tokens}>
+              {session.drawings.map((f, i) => (
+                <span key={i}>图纸 · {f.name}</span>
+              ))}
+            </div>
           )}
-          <button className={styles.primary} disabled={disabled || (!draft.trim() && mode === 'question')}>
-            发送
-          </button>
-        </div>
-      </form>
+          <div className={styles.composeFooter}>
+            <input
+              ref={fileInput}
+              hidden
+              type="file"
+              aria-label="对话附件"
+              accept=".pdf,.json"
+              multiple
+              disabled={disabled || !!session.flow}
+              onChange={(e) => {
+                const files = Array.from(e.target.files || [])
+                e.target.value = ''
+                attach(files)
+              }}
+            />
+            <button type="button" disabled={disabled || !!session.flow} onClick={() => fileInput.current?.click()}>
+              ＋ 附件
+            </button>
+            <label>
+              <span className={styles.srOnly}>发送方式</span>
+              <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+                <option value="question">所选库问答</option>
+                <option value="workflow">执行工艺流程</option>
+              </select>
+            </label>
+            {mode === 'question' && (
+              <label className={styles.modelToggle}>
+                <input type="checkbox" checked={useModel} onChange={(e) => setUseModel(e.target.checked)} />
+                使用大模型回答
+              </label>
+            )}
+            {mode === 'workflow' && (
+              <label>
+                <span className={styles.srOnly}>工艺引用复核方式</span>
+                <select
+                  value={session.reuseReviewed === false ? 'manual' : 'reviewed'}
+                  disabled={disabled}
+                  onChange={(e) => setReuseReviewed(e.target.value === 'reviewed')}
+                >
+                  <option value="reviewed">复核后复用已核准引用</option>
+                  <option value="manual">逐项人工核对</option>
+                </select>
+              </label>
+            )}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setPicker(null)
+                configureModel()
+              }}
+            >
+              配置大模型
+            </button>
+            <button className={styles.primary} disabled={disabled || (!draft.trim() && mode === 'question')}>
+              发送
+            </button>
+          </div>
+        </form>
+      </div>
     </section>
   )
 }

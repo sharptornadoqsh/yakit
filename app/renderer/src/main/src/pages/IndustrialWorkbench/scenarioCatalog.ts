@@ -24,7 +24,7 @@ export const defaultScenario: IndustrialScenario = {
   schemaVersion: 1,
   id: 'drawing-cards',
   revision: 1,
-  title: '整套图纸制工艺卡',
+  title: '工控',
   components: [
     { name: '*', cards: { machining: { fields: [], ruleKeys: [] }, assembly: { fields: [], ruleKeys: [] } } },
   ],

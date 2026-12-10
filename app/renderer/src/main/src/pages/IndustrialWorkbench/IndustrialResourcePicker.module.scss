@@ -1,0 +1,124 @@
+.picker {
+  position: absolute;
+  z-index: 4;
+  inset: auto 0 calc(100% + 7px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(365px, 49vh);
+  padding: 10px;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 8px 32px #22335b1a;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 6px;
+  color: var(--muted);
+}
+.picker .search input[type='search'] {
+  min-width: 0;
+  border: 0;
+  padding: 5px 3px;
+}
+.search button {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border: 0;
+  color: var(--muted);
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.picker .tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.tabs button[aria-selected='true'] {
+  color: var(--accent);
+  background: #edf3ff;
+}
+.panel {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  display: grid;
+  gap: 3px;
+  > small {
+    color: var(--muted);
+  }
+  > button:not(.row) {
+    justify-self: start;
+    margin: 2px 6px;
+  }
+  fieldset {
+    display: grid;
+    gap: 5px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin: 6px;
+    padding: 8px;
+    min-width: 0;
+  }
+}
+.count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 7px;
+  font-size: 12px;
+  color: var(--muted);
+  span {
+    padding: 0 6px;
+    background: #f0f2f6;
+    border-radius: 9px;
+  }
+}
+.picker .row,
+.panel summary {
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  &:hover {
+    background: #f4f6fa;
+  }
+}
+.picker .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  strong {
+    font-weight: 550;
+  }
+  span {
+    margin-left: auto;
+    color: var(--accent);
+    font-size: 12px;
+  }
+}
+.picker .row[aria-pressed='true'] {
+  background: #f0f3f9;
+}
+.panel details p,
+.panel .empty {
+  padding: 6px 9px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

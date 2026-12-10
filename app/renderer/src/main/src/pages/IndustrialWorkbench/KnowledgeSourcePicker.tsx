@@ -24,7 +24,7 @@ export default function KnowledgeSourceSelection({
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const generation = useRef(0)
-  const dirInput = useRef<HTMLInputElement>(null)
+  const dirInput = useRef<HTMLInputElement | null>(null)
   const rows = useMemo(() => matchKnowledgeFiles(index, directory ?? [], directory !== null), [index, directory])
   const eligible = rows.filter((row) => !row.reasons.length)
   const reset = () => {

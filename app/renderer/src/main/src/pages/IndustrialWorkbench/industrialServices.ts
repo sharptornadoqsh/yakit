@@ -68,6 +68,7 @@ export interface EmbeddingInput {
 }
 export interface ChatSettings {
   source: 'workbench' | 'engine' | 'none'
+  useEngine?: boolean
   baseUrl: string
   model: string
   hasKey: boolean
@@ -92,7 +93,14 @@ export interface IndustrialServices {
     ids: string[],
     question: string,
     useModel?: boolean,
-  ): Promise<{ mode: 'answer' | 'sources'; answer: string; sources: LibraryEntry[]; notice?: string; model?: string }>
+  ): Promise<{
+    mode: 'answer' | 'sources'
+    answer: string
+    sources: LibraryEntry[]
+    retrieval?: { libraryId: string; method: 'semantic' | 'keyword' }[]
+    notice?: string
+    model?: string
+  }>
   inspectLibrary(
     id: string,
     tab: LibraryTab,

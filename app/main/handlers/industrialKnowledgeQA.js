@@ -30,11 +30,13 @@ async function askKnowledge({ ids, question, useModel = false }, ports) {
   const query = question.trim()
   const libraries = await Promise.all([...new Set(ids)].map(ports.library))
   const sources = []
+  const retrieval = []
   const missing = []
   for (const library of libraries) {
     const id = String(library.ID)
     if (!ids.includes(id)) throw new Error('知识库身份不一致。')
     const candidates = await ports.semantic(library, query)
+    retrieval.push({ libraryId: id, method: candidates === null ? 'keyword' : 'semantic' })
     const records = new Map()
     const collect = (rows) => {
       for (const row of rows) {
@@ -64,12 +66,14 @@ async function askKnowledge({ ids, question, useModel = false }, ports) {
       mode: 'sources',
       answer: '在本次所选知识库中没有查到可引用的依据。请核对选库、关键词或补充资料。',
       sources: [],
+      retrieval,
     }
   const note = missing.length ? '以下所选库没有命中：' + missing.join('、') + '。' : ''
   const fallback = (why) => ({
     mode: 'sources',
     answer: '以下是本次实际检索到的知识原文，不是已批准的工艺结论。',
     sources,
+    retrieval,
     notice: [why, note].filter(Boolean).join(' '),
   })
   if (useModel !== true) return fallback('仅查阅原文，未调用聊天模型。')
@@ -120,6 +124,7 @@ async function askKnowledge({ ids, question, useModel = false }, ports) {
       mode: 'answer',
       model: model.model,
       sources,
+      retrieval,
       answer: items.map((x) => x.answer.trim() + ' [' + x.source + ']\n「' + x.quote + '」').join('\n\n'),
       notice: note,
     }

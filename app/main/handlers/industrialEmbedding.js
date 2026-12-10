@@ -246,6 +246,7 @@ function createEmbeddingService({ directory, safeStorage }) {
   async function openProvider(id) {
     const s = await read()
     id = id || s.selected
+    if (id === ENGINE_PROFILE) throw new Error('向量服务由引擎管理；工作台只支持独立测试自定义内网服务。')
     const p = s.profiles[id]
     if (!p || profileId(p) !== id) throw new Error('未找到与该库匹配的内网 Embedding 配置，请在模型与连接中设置。')
     const url = endpoint(p.baseUrl, 'embeddings')
@@ -281,7 +282,7 @@ function createEmbeddingService({ directory, safeStorage }) {
   }
   async function saveChat(params) {
     const s = await read()
-    if (params?.useEngine === true) delete s.chat
+    if (params?.useEngine === true) s.chatUseEngine = true
     else {
       const url = endpoint(params?.baseUrl, 'chat/completions')
       await privateTarget(url)
@@ -293,12 +294,13 @@ function createEmbeddingService({ directory, safeStorage }) {
         model: params.model.trim(),
         encryptedKey: protect(params.apiKey, s.chat?.baseUrl === baseUrl ? s.chat.encryptedKey : ''),
       }
+      delete s.chatUseEngine
     }
     await write(s)
   }
-  async function chatProfile(client, call) {
-    const state = await read()
-    if (state.chat) return { ...state.chat, source: 'workbench', key: reveal(state.chat) }
+  async function chatProfile(state, client, call) {
+    if (state.chat && state.chatUseEngine !== true)
+      return { ...state.chat, source: 'workbench', key: reveal(state.chat) }
     let cfg
     try {
       cfg = await call(client, 'GetAIGlobalConfig', {})
@@ -336,13 +338,18 @@ function createEmbeddingService({ directory, safeStorage }) {
     return null
   }
   async function getChatSettings(client, call) {
-    const p = await chatProfile(client, call)
-    return p
-      ? { source: p.source, baseUrl: p.baseUrl, model: p.model, hasKey: !!p.key }
-      : { source: 'none', baseUrl: '', model: '', hasKey: false }
+    const state = await read()
+    const p = await chatProfile(state, client, call)
+    return {
+      source: p?.source || 'none',
+      baseUrl: p?.baseUrl || '',
+      model: p?.model || '',
+      hasKey: !!p?.key,
+      ...(state.chatUseEngine === true ? { useEngine: true } : {}),
+    }
   }
   async function openChat(client, call) {
-    const p = await chatProfile(client, call)
+    const p = await chatProfile(await read(), client, call)
     if (!p) throw new Error('未配置可用的内网生成模型。仍可查阅原文、执行工艺任务；完整语义萃取需配置生成模型。')
     return {
       model: p.model,

@@ -20,7 +20,7 @@ interface Props {
 const units: LengthUnit[] = ['μm', 'mm', 'cm', 'm', 'in']
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : '场景操作失败。')
 
-function LengthTool({ tool }: { tool: Extract<IndustrialScenario['tools'][number], { type: 'length' }> }) {
+export function LengthTool({ tool }: { tool: Extract<IndustrialScenario['tools'][number], { type: 'length' }> }) {
   const [input, setInput] = useState('')
   const [from, setFrom] = useState(tool.from)
   const [to, setTo] = useState(tool.to)
@@ -58,7 +58,7 @@ function LengthTool({ tool }: { tool: Extract<IndustrialScenario['tools'][number
     </fieldset>
   )
 }
-function DrawingLookup({ title, parts }: { title: string; parts: Props['parts'] }) {
+export function DrawingLookup({ title, parts }: { title: string; parts: Props['parts'] }) {
   const [keyword, setKeyword] = useState('')
   const matches = lookupDrawings(parts, keyword)
   return (

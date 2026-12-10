@@ -314,25 +314,28 @@ function register(win, getClient) {
     },
     { rpc, readEntries, validId, PENDING, requireLocalEngine, runFixedPlugin, describeFile, libraryName },
   )
-  const handle = (channel, work) =>
+  const handleLocal = (channel, work) =>
     ipcMain.handle(channel, (event, params) => {
       assertTrustedAppSender(event, channel)
       if (event.sender !== win.webContents || (event.senderFrame && event.senderFrame !== event.sender.mainFrame)) {
         throw new Error('知识库操作只接受工控主窗口请求。')
       }
-      return work(event, getClient(), params)
+      return work(event, params)
     })
+  const handle = (channel, work) => handleLocal(channel, (event, params) => work(event, getClient(), params))
+  // 工作台自定义模型不依赖知识引擎；只有主动选用引擎配置时才获取客户端。
+  const modelRpc = (resolveClient, method, params) => rpc(resolveClient(), method, params)
   handle('industrial-knowledge-list', (_, client) => listLibraries(client))
-  handle('industrial-model-embedding-get', () => runtime.models.getSettings())
-  handle('industrial-model-embedding-set', (_e, _c, p) => runtime.models.setSettings(p))
-  handle('industrial-model-embedding-test', () => runtime.models.probe())
-  handle('industrial-model-chat-get', (_e, c) => runtime.models.getChatSettings(c, rpc))
-  handle('industrial-model-chat-set', async (_e, c, p) => {
+  handleLocal('industrial-model-embedding-get', () => runtime.models.getSettings())
+  handleLocal('industrial-model-embedding-set', (_e, p) => runtime.models.setSettings(p))
+  handleLocal('industrial-model-embedding-test', () => runtime.models.probe())
+  handleLocal('industrial-model-chat-get', () => runtime.models.getChatSettings(getClient, modelRpc))
+  handleLocal('industrial-model-chat-set', async (_e, p) => {
     await runtime.models.setChatSettings(p)
-    return runtime.models.getChatSettings(c, rpc)
+    return runtime.models.getChatSettings(getClient, modelRpc)
   })
-  handle('industrial-model-chat-test', async (_e, c) => {
-    const m = await runtime.models.openChat(c, rpc)
+  handleLocal('industrial-model-chat-test', async () => {
+    const m = await runtime.models.openChat(getClient, modelRpc)
     await m.chat([{ role: 'user', content: '连接测试。请回复“就绪”。' }])
     return { model: m.model }
   })

@@ -88,7 +88,16 @@ function HoldDialog({ hold, onClose, onInspect }: { hold: BatchHold; onClose: ()
 }
 
 export default function IndustrialWorkbench() {
-  const [view, setView] = useState<'chat' | 'knowledge' | 'history' | 'settings'>('chat')
+  const [view, setView] = useState<'chat' | 'knowledge' | 'history'>('chat')
+  const [modelSection, setModelSection] = useState<'chat' | 'embedding' | null>(null)
+  const settingsDialog = useRef<HTMLDialogElement>(null)
+  const settingsOpen = modelSection !== null
+  useEffect(() => {
+    if (!settingsOpen) return
+    const dialog = settingsDialog.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [settingsOpen])
   const [binding, setBinding] = useState(false)
   const [showScope, setShowScope] = useState(false)
   const [sideTab, setSideTab] = useState<'card' | 'extract'>('card')
@@ -644,8 +653,8 @@ export default function IndustrialWorkbench() {
             text: !s.drawings.length
               ? '尚未附上图纸。请用附件按钮选择 PDF 图纸或 JSON 清单。'
               : !s.scene
-                ? '请先选工控场景，再核对候选件、卡型及排除理由。'
-                : '范围尚未核定。请核对候选件、卡型、图面出处以及排除理由后执行。',
+              ? '请先选工控场景，再核对候选件、卡型及排除理由。'
+              : '范围尚未核定。请核对候选件、卡型、图面出处以及排除理由后执行。',
             actions: s.scene ? ['scope'] : ['binding', 'scope'],
           })
           openAction(s.scene ? 'scope' : 'binding')
@@ -701,8 +710,8 @@ export default function IndustrialWorkbench() {
           text: hits.length
             ? '问答服务未完成，已改为读取所选库原文。'
             : failed
-              ? '所选库查询失败。请检查引擎连接或进入知识库查看条目。'
-              : '未找到可核对的原文，未生成回答。',
+            ? '所选库查询失败。请检查引擎连接或进入知识库查看条目。'
+            : '未找到可核对的原文，未生成回答。',
           sources: hits,
           libraryIds: [...s.libraryIds],
           actions: ['knowledge', 'binding'],
@@ -764,8 +773,11 @@ export default function IndustrialWorkbench() {
           >
             知识库
           </button>
+          <button aria-haspopup="dialog" onClick={() => setModelSection(view === 'knowledge' ? 'embedding' : 'chat')}>
+            模型配置
+          </button>
         </nav>
-        <small>本地模式</small>
+        <small>本机工作区</small>
       </div>
       <aside className={styles.rail}>
         <div className={styles.brand}>
@@ -788,7 +800,6 @@ export default function IndustrialWorkbench() {
               ['chat', '对话与任务'],
               ['knowledge', '知识库管理'],
               ['history', '萃取历史'],
-              ['settings', '模型与连接'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -804,6 +815,13 @@ export default function IndustrialWorkbench() {
               {label}
             </button>
           ))}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setModelSection(view === 'knowledge' ? 'embedding' : 'chat')}
+          >
+            模型与连接
+          </button>
           <button type="button" onClick={() => openAction('binding')}>
             工控工具与技能
           </button>
@@ -858,8 +876,7 @@ export default function IndustrialWorkbench() {
         <header className={styles.heading}>
           <div>
             <span className={styles.kicker}>
-              工控 /{' '}
-              {view === 'chat' ? '对话' : view === 'knowledge' ? '知识资料' : view === 'history' ? '历史' : '设置'}
+              工控 / {view === 'chat' ? '对话' : view === 'knowledge' ? '知识资料' : '历史'}
             </span>
             <h1>
               {view === 'chat'
@@ -867,20 +884,25 @@ export default function IndustrialWorkbench() {
                   ? sessionName(session)
                   : '工艺对话'
                 : view === 'knowledge'
-                  ? '知识库管理'
-                  : view === 'history'
-                    ? '萃取任务记录'
-                    : '连接设置'}
+                ? '知识库管理'
+                : '萃取任务记录'}
             </h1>
           </div>
           <div className={styles.actions}>
             <span className={styles.badge}>{saved}</span>
-            <button
-              disabled={disabled || (!session.drawings.length && !session.candidates.length)}
-              onClick={exportReviewSheet}
-            >
-              导出本批核对单
-            </button>
+            {view === 'knowledge' && (
+              <button type="button" aria-haspopup="dialog" onClick={() => setModelSection('embedding')}>
+                配置嵌入模型
+              </button>
+            )}
+            {view === 'chat' && (
+              <button
+                disabled={disabled || (!session.drawings.length && !session.candidates.length)}
+                onClick={exportReviewSheet}
+              >
+                导出本批核对单
+              </button>
+            )}
           </div>
         </header>
         {(message || busy) && (
@@ -900,6 +922,8 @@ export default function IndustrialWorkbench() {
               attach={(files) => void addDrawings(files)}
               send={chatSend}
               action={openAction}
+              configureModel={() => setModelSection('chat')}
+              setReuseReviewed={(reuseReviewed) => commit({ ...current.current, reuseReviewed })}
             />
             {!binding && libError && <p role="alert">{libError}</p>}
             {!binding && !libraries.length && !libError && (
@@ -911,7 +935,6 @@ export default function IndustrialWorkbench() {
           </>
         )}
         {view === 'knowledge' && <KnowledgeBrowser libraries={libraries} browseId={browseId} choose={setBrowseId} />}
-        {view === 'settings' && <ConnectionSettings />}
         {view === 'history' && (
           <ExtractionHistory
             data={jobs}
@@ -1022,6 +1045,15 @@ export default function IndustrialWorkbench() {
                     </select>
                   </label>
                 </details>
+                <div className={styles.retrievalSettings}>
+                  <div>
+                    <strong>知识库检索 · Embedding</strong>
+                    <p>自定义模型既为文档建立向量索引，也将提问转为向量，在本批所选库中查找相关原文。</p>
+                  </div>
+                  <button type="button" aria-haspopup="dialog" onClick={() => setModelSection('embedding')}>
+                    设置检索模型
+                  </button>
+                </div>
                 <KnowledgeDependencies />
                 <div className={styles.grid}>
                   <label>
@@ -1373,8 +1405,8 @@ export default function IndustrialWorkbench() {
                             {stale
                               ? '原文待复核'
                               : ev.status === 'eligible' && routeWarning
-                                ? '待核路线'
-                                : labelFor[ev.status]}
+                              ? '待核路线'
+                              : labelFor[ev.status]}
                           </span>
                         </div>
                         <p>
@@ -1541,6 +1573,25 @@ export default function IndustrialWorkbench() {
           </fieldset>
         )}
       </aside>
+      {modelSection && (
+        <dialog
+          ref={settingsDialog}
+          className={`${styles.dialog} ${styles.settingsDialog}`}
+          aria-labelledby="industrial-model-title"
+          onCancel={() => setModelSection(null)}
+        >
+          <header className={styles.sectionHead}>
+            <div>
+              <span className={styles.kicker}>工控工作台 / AI 设置</span>
+              <h2 id="industrial-model-title">模型配置</h2>
+            </div>
+            <button type="button" aria-label="关闭模型配置" onClick={() => setModelSection(null)}>
+              关闭
+            </button>
+          </header>
+          <ConnectionSettings section={modelSection} onSectionChange={setModelSection} />
+        </dialog>
+      )}
       {dialog?.type === 'hold' && (
         <HoldDialog
           hold={dialog}

@@ -1,6 +1,7 @@
 import type { CardKind, CardWorkflow, PartSpec } from './cardWorkflow'
 import type { CardRecord, ReviewedRule } from './cardRecords'
 import type { BatchLookup } from './batchReviewSheet'
+import { defaultScenario } from './scenarioCatalog'
 
 export interface Candidate extends PartSpec {
   excluded: boolean
@@ -55,7 +56,7 @@ export const withUpdatedTime = (session: WorkSession): WorkSession => ({ ...sess
 export const freshSession = (): WorkSession => ({
   id: newId(),
   updated: Date.now(),
-  scene: '',
+  scene: defaultScenario.id,
   libraryIds: [],
   drawings: [],
   candidates: [],
