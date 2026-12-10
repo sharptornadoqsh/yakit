@@ -193,6 +193,27 @@ module.exports = {
     require('./handlers/yakLocal').clearing()
   },
   registerIPC: (win) => {
+    if (require('./desktopEdition').isNewMemfit()) {
+      require('./handlers/industrialKnowledge')(win, getClient)
+      require('./handlers/industrialDrawings').registerIndustrialDrawingHandlers({ ipcMain, assertTrustedAppSender })
+      ipcMain.handle('industrial:export-pdf', async (event) => {
+        assertTrustedAppSender(event, 'industrial:export-pdf')
+        if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
+          throw new Error('仅工控主窗口可导出卡片')
+        }
+        const { canceled, filePath } = await require('electron').dialog.showSaveDialog(win, {
+          title: '保存整套工艺卡',
+          defaultPath: '整套工艺卡.pdf',
+          filters: [{ name: '工艺卡 PDF', extensions: ['pdf'] }],
+        })
+        if (canceled || !filePath) return false
+        const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
+        await fs.promises.writeFile(filePath, pdf)
+        return true
+      })
+      // 连接窗口使用自己的注册表；工控主窗不注册通用代理、流量、插件执行等旧入口。
+      return
+    }
     // YAKIT_HOME 配置管理
     const { getConfig, setConfig, getYakitHome, getAppConfigDir } = require('./filePath')
 

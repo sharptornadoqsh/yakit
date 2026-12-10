@@ -16,6 +16,7 @@ const entrySources = {
   'main/index': 'app/main/index',
   'preload/main': 'app/main/preload',
   'preload/engine-link': 'app/main/engineLinkPreload',
+  ...(process.env.YAKIT_EDITION === 'new-memfit' ? { 'preload/industrial': 'app/main/industrialPreload' } : {}),
   'preload/screenshots': 'app/main/screenshots/preload',
 }
 
@@ -124,7 +125,7 @@ async function copyResources(outputDir) {
 }
 
 // 打安装包前检查页面及公共运行资源；仅构建主进程时不要求两个渲染端已有产物。
-export async function validateRendererArtifacts(root = repoRoot) {
+export async function validateRendererArtifacts(root = repoRoot, edition = process.env.YAKIT_EDITION) {
   const required = [
     'app/renderer/pages/main/index.html',
     'app/renderer/pages/main/yakit-aux.html',
@@ -138,6 +139,11 @@ export async function validateRendererArtifacts(root = repoRoot) {
   for (const file of required) {
     if (!(await exists(path.join(root, file))))
       throw new Error(`Missing runtime resource: ${file}; build both renderers before packaging`)
+  }
+  const mainHtml = await readFile(path.join(root, required[0]), 'utf8')
+  const hasIndustrialEntry = mainHtml.includes('<meta name="workbench-edition" content="new-memfit"')
+  if (hasIndustrialEntry !== (edition === 'new-memfit')) {
+    throw new Error('主窗口与本次发行版不匹配，请使用相同的版本选项生成渲染资源。')
   }
 }
 

@@ -16,7 +16,12 @@ const resourcePath = (group, ...parts) => {
     : path.join(__dirname, ...sourceResources[group], ...parts)
 }
 const preloadPath = (name) => {
-  const sources = { main: 'preload.js', 'engine-link': 'engineLinkPreload.js', screenshots: 'screenshots/preload.js' }
+  const sources = {
+    main: 'preload.js',
+    industrial: 'industrialPreload.js',
+    'engine-link': 'engineLinkPreload.js',
+    screenshots: 'screenshots/preload.js',
+  }
   if (!Object.hasOwn(sources, name)) throw new Error(`Unknown preload: ${name}`)
   return bundled ? path.join(__dirname, '../preload', `${name}.js`) : path.join(__dirname, sources[name])
 }

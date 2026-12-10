@@ -13,6 +13,7 @@ let nsisUninstallerIcon = null
 
 // 生成构建包的自定义配置
 const platform = process.env.YAKIT_EDITION
+const isNewMemfit = platform === 'new-memfit'
 /**
  * @synchronize [IDENTIFIER_NAME]
  * 注意：case的选项必须全局保持一致。
@@ -76,10 +77,11 @@ switch (platform) {
     nsisUninstallerIcon = 'app/assets/yakitsslogo.ico'
     break
   case 'memfit':
+  case 'new-memfit':
     appInfoOption = {
-      appId: 'io.yaklang.memfit',
-      extraMetadata: { name: 'memfit' },
-      productName: 'Memfit AI',
+      appId: isNewMemfit ? 'io.yaklang.new-memfit' : 'io.yaklang.memfit',
+      extraMetadata: isNewMemfit ? { name: 'new-memfit', productName: 'NewMemfit' } : { name: 'memfit' },
+      productName: isNewMemfit ? 'NewMemfit' : 'Memfit AI',
       copyright: 'Copyright © 2021 v1ll4n',
     }
     files = ['!app/assets/**/*', 'app/assets/memfit-close.png', 'app/assets/memfitlogo*', ...fixedFile]
@@ -251,6 +253,22 @@ const configOption = {
     releaseName: '${version}',
     releaseNotes: 'view github release: https://github.com/yaklang/yakit/releases',
   },
+}
+
+if (isNewMemfit) {
+  // 使用标准安装器，避免旧安装脚本迁移 Yakit 的用户目录或改写其环境变量。
+  delete configOption.nsis.include
+  configOption.nsis.deleteAppDataOnUninstall = false
+  configOption.publish = null
+  delete configOption.releaseInfo
+  const excluded = new Set([
+    'bins/scripts/auto-install-cert.zip',
+    'bins/scripts/google-chrome-plugin.zip',
+    'bins/database/',
+    'report/template.zip',
+    'report/risk-html.zip',
+  ])
+  configOption.extraFiles = configOption.extraFiles.filter(({ to }) => !excluded.has(to))
 }
 
 // extraFiles 是否配置-构建兼容旧平台的扩展文件

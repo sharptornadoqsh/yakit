@@ -29,6 +29,7 @@ export type VersionSource = 'yakit' | 'irify' | 'memfit'
 export type SoftwareVersion = VersionSource
 
 export const getReleaseEditionName = () => {
+  if (fetchEnv() === 'new-memfit') return 'NewMemfit'
   switch (GetReleaseEdition()) {
     case PRODUCT_RELEASE_EDITION.EnpriTrace:
       return 'EnpriTrace'
@@ -190,6 +191,7 @@ export const GetReleaseEdition = () => {
       return PRODUCT_RELEASE_EDITION.IRifyEnpriTrace
     case 'breachtrace':
       return PRODUCT_RELEASE_EDITION.BreachTrace
+    case 'new-memfit':
     case 'memfit':
       return PRODUCT_RELEASE_EDITION.MEMFIT
     default:
@@ -219,6 +221,7 @@ export const toEngineHandshakeName = (edition = fetchEnv()) => {
       return 'irify-enterprise'
     case 'irify':
       return 'irify'
+    case 'new-memfit':
     case 'memfit':
       return 'memfit'
     case 'breachtrace':
@@ -315,6 +318,8 @@ export const GetConnectPort = () => {
       return 9015
     case 'memfit':
       return 9016
+    case 'new-memfit':
+      return 9017
     default:
       return 9011
   }
@@ -322,6 +327,8 @@ export const GetConnectPort = () => {
 
 export const GetMainColor = (themeMode: Theme) => {
   switch (fetchEnv()) {
+    case 'new-memfit':
+      return themeMode === 'dark' ? '#72CAB8' : '#096E5D'
     case 'irify':
     case 'irifyEE':
       return themeMode === 'dark' ? '#B081FF' : '#6A44A9'

@@ -5,18 +5,7 @@ const { getLocalYaklangEngine, getYakitHome } = require('../filePath')
 const { engineLogOutputFileAndUI, engineLogOutputUI } = require('../logFile')
 const { getEngineSession, connectEngine, registerSessionIPC } = require('./utils/engineSessionRuntime')
 const { assertTrustedAppSender } = require('../security')
-
-/** 各版本下的数据库环境变量 */
-const DefaultDBFileEnv = {
-  irify: {
-    YAK_DEFAULT_PROFILE_DATABASE_NAME: 'irify-profile-rule.db',
-    YAK_DEFAULT_PROJECT_DATABASE_NAME: 'default-irify.db',
-    SSA_DATABASE_RAW: 'default-yakssa.db',
-  },
-  memfit: {
-    YAK_DEFAULT_PROJECT_DATABASE_NAME: 'default-memfit.db',
-  },
-}
+const { getEngineDatabaseEnv } = require('../desktopEdition')
 
 module.exports = {
   registerNewIPC: (win, callback, getClient, newClient, ipcEventPre) => {
@@ -49,7 +38,7 @@ module.exports = {
           const defaltEnv = { ...process.env, YAKIT_HOME: getYakitHome() }
           const subprocess = childProcess.spawn(command, args, {
             stdio: ['ignore', 'pipe', 'pipe'],
-            env: { ...defaltEnv, ...(DefaultDBFileEnv[softwareVersion] || {}) },
+            env: { ...defaltEnv, ...getEngineDatabaseEnv(softwareVersion) },
           })
 
           let stdout = ''

@@ -1,4 +1,5 @@
 const { ipcMain, shell } = require('electron')
+const { assertClientUpdateAvailable } = require('../desktopEdition')
 const childProcess = require('child_process')
 const spawn = require('cross-spawn')
 const process = require('process')
@@ -625,6 +626,7 @@ module.exports = {
     })
 
     ipcMain.handle('download-latest-yakit', async (e, version, type) => {
+      assertClientUpdateAvailable()
       return await asyncDownloadLatestYakit(version, type)
     })
 
@@ -654,10 +656,12 @@ module.exports = {
     }
 
     ipcMain.handle('download-latest-intranet-yakit', async (e, filePath) => {
+      assertClientUpdateAvailable()
       return await asyncDownloadLatestIntranetYakit(filePath)
     })
 
     ipcMain.handle('download-enpriTrace-latest-yakit', async (e, url) => {
+      assertClientUpdateAvailable()
       return await new Promise((resolve, reject) => {
         downloadIntranetYakitByDownloadUrl(resolve, reject, url)
       })
@@ -1438,6 +1442,7 @@ module.exports = {
       })
     }
     ipcMain.handle(ipcEventPre + 'download-latest-yakit', async (e, version, type) => {
+      assertClientUpdateAvailable()
       return await asyncDownloadLatestYakit(version, type)
     })
 

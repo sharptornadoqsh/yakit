@@ -11,6 +11,7 @@ const EDITIONS = [
   { value: 'irify', name: 'IRify CE' },
   { value: 'irifyEE', name: 'IRify EE: IRifyEnpriTrace' },
   { value: 'memfit', name: 'Memfit CE' },
+  { value: 'new-memfit', name: 'NewMemfit 工控版' },
   { value: 'breachtrace', name: 'BAS / BreachTrace' },
 ]
 
@@ -35,6 +36,7 @@ const ENGINE_HANDSHAKE_NAME = {
   irify: 'irify',
   irifyEE: 'irify-enterprise',
   memfit: 'memfit',
+  'new-memfit': 'memfit',
   breachtrace: 'breachtrace',
   enterprise: 'enterprise',
   'simple-enterprise': 'simple-enterprise',

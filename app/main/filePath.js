@@ -1,11 +1,12 @@
 const { app } = require('electron')
+const { isNewMemfit } = require('./desktopEdition')
 const { appRootPath } = require('./runtimePaths')
 const os = require('os')
 const path = require('path')
 const process = require('process')
 const fs = require('fs')
 
-const DEFAULT_PROJECT_NAME = 'yakit-projects'
+const DEFAULT_PROJECT_NAME = isNewMemfit() ? 'new-memfit-projects' : 'yakit-projects'
 
 const DEFAULT_CONFIG = {
   YAKIT_HOME: '',
@@ -17,6 +18,7 @@ const DEFAULT_CONFIG = {
 
 // --- 版本环境变量映射 ---
 const getVersionEnvVarName = () => {
+  if (isNewMemfit()) return 'NEW_MEMFIT_HOME'
   const appName = app.getName()
   // 根据应用名称映射到对应的环境变量
   const envVarMap = {
@@ -42,7 +44,7 @@ const getAppConfigDir = () => {
     return path.join(app.getPath('userData'), 'config')
   }
   try {
-    const appKey = String(app.getName() || 'yakit')
+    const appKey = String(isNewMemfit() ? 'new-memfit' : app.getName() || 'yakit')
       .toLowerCase()
       .replace(/\s+/g, '-')
     return path.join(os.homedir(), '.yakit', appKey)
@@ -66,7 +68,7 @@ const getConfig = () => {
       fs.mkdirSync(dir, { recursive: true })
     }
     // 从旧位置迁移：userData、Windows exe 同级
-    if (!fs.existsSync(configPath)) {
+    if (!isNewMemfit() && !fs.existsSync(configPath)) {
       const legacy = []
       try {
         legacy.push(path.join(app.getPath('userData'), 'config.json'))
@@ -165,7 +167,7 @@ const getYakitHome = () => {
  */
 const _resolveDefaultProjectPath = () => {
   try {
-    if (process.platform === 'win32' && app.isPackaged) {
+    if (!isNewMemfit() && process.platform === 'win32' && app.isPackaged) {
       const appDir = path.dirname(app.getPath('exe'))
       const winPath = path.join(appDir, DEFAULT_PROJECT_NAME)
       _ensureDir(winPath)

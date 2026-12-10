@@ -1,4 +1,5 @@
 const { ipcMain, app } = require('electron')
+const { isNewMemfit } = require('../desktopEdition')
 const fs = require('fs')
 const https = require('https')
 const { getLocalYaklangEngine } = require('../filePath')
@@ -48,6 +49,7 @@ module.exports = (win, getClient) => {
 
   /** 获取Yakit最新版本号 */
   const asyncFetchLatestYakitVersion = (params) => {
+    if (isNewMemfit()) return Promise.resolve(app.getVersion())
     const { config, releaseEditionName } = params
     return new Promise((resolve, reject) => {
       const versionFetchers = {

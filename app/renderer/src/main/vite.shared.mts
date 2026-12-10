@@ -23,7 +23,7 @@ export interface RendererConfigOptions {
   mode: string
   command: 'build' | 'serve'
   input: Record<string, string>
-  publicDir: string
+  publicDir: string | false
   base: string
   /** 与主窗 dev server 分开缓存，避免两个 Vite 进程争用同一 optimizeDeps 目录 */
   cacheDir?: string

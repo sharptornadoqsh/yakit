@@ -6,6 +6,7 @@ const { getLocalYaklangEngine, getYakitHome } = require('../../filePath')
 const { GLOBAL_YAK_SETTING } = require('../../state')
 const { engineLogOutputFileAndUI } = require('../../logFile')
 const { isPortInUse } = require('./engineStartup')
+const { getEngineDatabaseEnv } = require('../../desktopEdition')
 
 const windows = new Set()
 let session
@@ -16,17 +17,9 @@ function getEngineSession(win, callback, newClient) {
   }
   if (session) return session
   if (!callback || !newClient) throw new Error('Engine session has not been initialized')
-  const databaseEnv = {
-    irify: {
-      YAK_DEFAULT_PROFILE_DATABASE_NAME: 'irify-profile-rule.db',
-      YAK_DEFAULT_PROJECT_DATABASE_NAME: 'default-irify.db',
-      SSA_DATABASE_RAW: 'default-yakssa.db',
-    },
-    memfit: { YAK_DEFAULT_PROJECT_DATABASE_NAME: 'default-memfit.db' },
-  }
   session = createEngineSession({
     getCommand: getLocalYaklangEngine,
-    getEnv: (edition) => ({ ...process.env, YAKIT_HOME: getYakitHome(), ...(databaseEnv[edition] || {}) }),
+    getEnv: (edition) => ({ ...process.env, YAKIT_HOME: getYakitHome(), ...getEngineDatabaseEnv(edition) }),
     createClient: newClient,
     isPortAvailable: isPortInUse,
     commitConnection: ({ defaultYakGRPCAddr, caPem, password }) => {

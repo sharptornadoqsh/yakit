@@ -60,9 +60,19 @@ yarn cli electron -h
 | `irify` | IRify 社区版 | 9014 |
 | `irifyEE` | IRifyEnpriTrace 企业版 | 9015 |
 | `memfit` | Memfit AI | 9016 |
+| `new-memfit` | [NewMemfit 工控版](../docs/new-memfit.md) | 9017 |
 | `breachtrace` | BAS / BreachTrace | 9011 |
 
-CI 输入 `ce/ee/se/irify/irifyee/memfit` 映射为上面的 `-v` 取值。
+CI 输入 `ce/ee/se/irify/irifyee/memfit/new-memfit` 映射为上面的 `-v` 取值。
+
+工控版复用 Memfit 的引擎协议，但使用独立安装标识与数据目录，默认位于用户主目录的
+`new-memfit-projects`，可由 `NEW_MEMFIT_HOME` 指定。更新工控客户端时使用同一发行版的安装包，
+不要用 Yakit 或 Memfit 客户端覆盖。Windows 本地编译、打包分两步执行：
+
+```powershell
+yarn cli build -v new-memfit
+yarn cli pack -s win -v new-memfit
+```
 
 ## `-s` 系统（仅 `pack`）
 

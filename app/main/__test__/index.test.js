@@ -54,6 +54,7 @@ const loadIndex = (platform, opts = {}) => {
   }
   const requireStub = (id) => {
     if (id === 'electron') return electron
+    if (id === './desktopEdition') return { isNewMemfit: () => false }
     if (id === 'electron-is-dev') return false
     if (id === 'path') return path
     if (id === 'process') return fakeProcess

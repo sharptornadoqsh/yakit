@@ -14,10 +14,16 @@ const path = require('path')
 const process = require('process')
 const { filePathFromAtomUrl } = require('./atomFileUrl')
 const { configureE2EEnvironment } = require('./e2eEnvironment')
+const { isNewMemfit } = require('./desktopEdition')
 
 // This must run before localCache/filePath are loaded: both can resolve and
 // create files below Electron's userData directory during module startup.
 const e2eEnvironment = configureE2EEnvironment(app)
+if (!app.isPackaged && !e2eEnvironment.enabled && isNewMemfit()) {
+  const devUserData = path.join(app.getPath('appData'), 'NewMemfit')
+  require('fs').mkdirSync(devUserData, { recursive: true })
+  app.setPath('userData', devUserData)
+}
 
 const { appResourcePath, preloadPath } = require('./runtimePaths')
 const { registerIPC, registerNewIPC } = require('./ipc')
@@ -47,7 +53,7 @@ const { createRendererRecovery, sendToWindow } = require('./rendererRecovery')
 const BLOCKED_CHROMIUM_DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-address', 'remote-debugging-pipe']
 const BLOCKED_NODE_DEBUG_ARG_PREFIXES = ['--inspect', '--inspect-brk', '--inspect-port']
 const MITM_DEBUG_HOOKS_ARGUMENT = '--yakit-mitm-debug-hooks=1'
-const mitmDebugHooksEnabled = !app.isPackaged && (isDev || e2eEnvironment.enabled)
+const mitmDebugHooksEnabled = !isNewMemfit() && !app.isPackaged && (isDev || e2eEnvironment.enabled)
 
 const getForbiddenStartupDebugFlags = () => {
   const detected = []
@@ -313,17 +319,17 @@ function createWindow() {
     height: height,
     minWidth: minWidth,
     minHeight: minHeight,
-    frame: false,
+    frame: isNewMemfit(),
     autoHideMenuBar: true,
     webPreferences: {
-      preload: preloadPath('main'),
+      preload: preloadPath(isNewMemfit() ? 'industrial' : 'main'),
       additionalArguments: mitmDebugHooksEnabled ? [MITM_DEBUG_HOOKS_ARGUMENT] : [],
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: !isNewMemfit(),
+      contextIsolation: isNewMemfit(),
       sandbox: true,
       backgroundThrottling: false,
     },
-    titleBarStyle: 'hidden',
+    titleBarStyle: isNewMemfit() ? 'default' : 'hidden',
     show: false,
     skipTaskbar: true,
   })

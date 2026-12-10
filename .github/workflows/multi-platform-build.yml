@@ -30,6 +30,7 @@ on:
                     - irify
                     - irifyee
                     - memfit
+                    - new-memfit
             engine:
                 description: "Is there a built-in engine"
                 required: false
@@ -92,6 +93,7 @@ jobs:
             - run: zip -h
 
             - name: "Download yakit-chrome-extension"
+              if: ${{ inputs.version != 'new-memfit' }}
               run: |
                   extensionVersion=$(curl -fsL "http://yaklang.oss-accelerate.aliyuncs.com/chrome-extension/latest-version.txt") || {
                       echo "Failed to download!" >&2
@@ -279,6 +281,7 @@ jobs:
                     irify) echo "CLI_EDITION=irify" >> $GITHUB_ENV ;;
                     irifyee) echo "CLI_EDITION=irifyEE" >> $GITHUB_ENV ;;
                     memfit) echo "CLI_EDITION=memfit" >> $GITHUB_ENV ;;
+                    new-memfit) echo "CLI_EDITION=new-memfit" >> $GITHUB_ENV ;;
                     *) echo "未知的输入值: ${{ inputs.version }}" >&2; exit 1 ;;
                   esac
 
@@ -300,6 +303,8 @@ jobs:
                     echo "ENV_Software_Name=IRifyEnpriTrace" >> $GITHUB_ENV
                   elif [ "${{ inputs.version }}" = "memfit" ]; then
                     echo "ENV_Software_Name=MemfitAI" >> $GITHUB_ENV
+                  elif [ "${{ inputs.version }}" = "new-memfit" ]; then
+                    echo "ENV_Software_Name=NewMemfit" >> $GITHUB_ENV
                   else
                     echo "No software version obtained" >&2
                     exit 1
@@ -499,7 +504,7 @@ jobs:
     # 下载 build_yakit 产出的安装包，签名后用 overwrite 覆盖回同名 artifact
     sign_windows:
         needs: build_yakit
-        if: ${{ contains(fromJSON('["windows","mwl"]'), inputs.platform) }}
+        if: ${{ contains(fromJSON('["windows","mwl"]'), inputs.platform) && (inputs.version != 'new-memfit' || inputs.sign) }}
         runs-on: windows-latest
         steps:
             - uses: actions/checkout@v4

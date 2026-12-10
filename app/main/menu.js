@@ -1,5 +1,6 @@
 const { app, shell } = require('electron')
 const process = require('process')
+const { isNewMemfit } = require('./desktopEdition')
 
 const isMac = process.platform === 'darwin'
 
@@ -81,7 +82,7 @@ const MenuTemplate = [
   { role: 'editMenu' },
   devToolMenu,
   { role: 'windowMenu' },
-  helpMenu,
+  ...(isNewMemfit() ? [] : [helpMenu]),
 ]
 
 module.exports = { MenuTemplate }

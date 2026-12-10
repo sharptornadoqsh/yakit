@@ -21,6 +21,7 @@ const loadFilePath = (electronApp, env = {}) => {
     console: { log: vi.fn() },
     require: (id) => {
       if (id === 'electron') return { app: electronApp }
+      if (id === './desktopEdition') return { isNewMemfit: () => electronApp.getName() === 'NewMemfit' }
       if (id === './runtimePaths')
         return { appRootPath: (...parts) => path.join(electronApp.resourceRoot || '/application', ...parts) }
       if (id === 'os') return { homedir: () => '/home/yakit-test', platform: () => 'linux' }
@@ -35,6 +36,16 @@ const loadFilePath = (electronApp, env = {}) => {
 }
 
 describe('getYakitInstallDir', () => {
+  it('工控版使用独立目录并忽略旧版环境变量', () => {
+    const app = { getName: () => 'NewMemfit', isPackaged: true }
+    const legacyEnv = { MEMFITAI_HOME: 'old-memfit', YAKIT_HOME: 'old-yakit' }
+    const paths = loadFilePath(app, legacyEnv)
+    expect(paths.getConfigPath()).toBe(path.join('/home/yakit-test', '.yakit', 'new-memfit', 'config.json'))
+    expect(paths.getYakitHome()).toBe(path.join('/home/yakit-test', 'new-memfit-projects'))
+    expect(loadFilePath(app, { ...legacyEnv, NEW_MEMFIT_HOME: 'industrial' }).getYakitHome()).toBe(
+      path.join('/home/yakit-test', 'industrial'),
+    )
+  })
   it('resolves unpackaged resources from the application root when running a compiled entry', () => {
     const paths = loadFilePath({ getName: () => 'yakit', isPackaged: false })
     expect(paths.loadExtraFilePath('bins/flag.txt')).toBe(path.join('/application', 'bins/flag.txt'))

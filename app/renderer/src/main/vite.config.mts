@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
@@ -8,6 +9,29 @@ import { createRendererConfig, createThemeCssPlugin } from './vite.shared.mjs'
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 const outDir = path.resolve(rootDir, '../../pages/main')
+const industrial = process.env.YAKIT_EDITION === 'new-memfit'
+const industrialEntry = './src/pages/IndustrialWorkbench/entry.tsx'
+
+// 主窗和兼容的辅助 HTML 都只引用工控入口，旧桌面路由不进入该发行版的模块图。
+function industrialHtml(): Plugin {
+  return {
+    name: 'industrial-workbench-html',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: () => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="workbench-edition" content="new-memfit"><title>NewMemfit · 工控制图</title>
+        </head><body style="margin:0"><div id="root">正在打开工控工作台…</div>
+        <script type="module" src="/${industrialEntry.slice(2)}"></script></body></html>`,
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'theme.css',
+        source: readFileSync(path.join(rootDir, 'public/theme.css')),
+      })
+    },
+  }
+}
 
 /** 构建分析：YAKIT_ANALYZER=true */
 function analyzerPlugin(): Plugin | null {
@@ -57,16 +81,20 @@ export default defineConfig(({ mode, command }) =>
       main: path.resolve(rootDir, 'index.html'),
       aux: path.resolve(rootDir, 'yakit-aux.html'),
     },
-    publicDir: 'public',
+    publicDir: industrial ? false : 'public',
     base: './',
     define: { __YAKIT_LINK_ENTRY__: 'false' },
     pluginsBefore: [
-      {
-        name: 'memfit-ui-catalog',
-        buildStart() {
-          execFileSync(process.execPath, [path.resolve(rootDir, '../../../../scripts/export-memfit-ui-catalog.mjs')])
-        },
-      },
+      industrial
+        ? industrialHtml()
+        : {
+            name: 'memfit-ui-catalog',
+            buildStart() {
+              execFileSync(process.execPath, [
+                path.resolve(rootDir, '../../../../scripts/export-memfit-ui-catalog.mjs'),
+              ])
+            },
+          },
       createThemeCssPlugin(),
       noopAntdComponentStylePlugin(),
     ],
@@ -89,113 +117,119 @@ export default defineConfig(({ mode, command }) =>
       }),
     ].filter((plugin): plugin is Plugin => Boolean(plugin)),
     serverPort: 3000,
-    warmupClientFiles: [
-      // HTML / 入口壳层（显式 entries 会覆盖默认 html 推断，须保留）
-      './index.html',
-      './yakit-aux.html',
-      './src/index.tsx',
-      './src/auxWindow/aux-entry.tsx',
-      './src/newApp/NewApp.tsx',
-      './src/components/layout/UILayout.tsx',
-      // 已有动态边界：NewApp lazy MainOperator；UILayout lazy SoftwareSettings
-      './src/pages/MainOperator.tsx',
-      './src/pages/softwareSettings/SoftwareSettings.tsx',
-      // 多窗口入口：index.tsx 按 ?window= 首次渲染直接触发
-      './src/newApp/ChildNewApp.tsx',
-      './src/pages/irifyAiCodeAudit/MarkdownPdfPrint/MarkdownPdfPrintPage.tsx',
-      // 主窗模块初始化无条件动态 import
-      './src/pages/ai-agent/components/ConcurrentStreamCard/concurrentStream/concurrentStreamMainBridge.ts',
-      // UILayout lazy 化后启动即触发的动态边界（无条件挂载，visible=false 仍会初始化 lazy 模块）：
-      // 顶部状态条 PerformanceDisplay、项目导出弹窗、一键下载插件、带参插件弹窗
-      './src/components/layout/PerformanceDisplay.tsx',
-      './src/pages/softwareSettings/ProjectManage.tsx',
-      './src/pages/mitm/MITMServerHijacking/MITMPluginOnline.tsx',
-      './src/components/pluginHasParamsDrawer/PluginHasParamsDrawer.tsx',
-      // 发行版启动状态机自动选择的主体（inactive 页签 hasMounted=false，不预热）
-      './src/pages/EnterpriseJudgeLogin.tsx',
-      './src/pages/home/Home.tsx',
-      './src/pages/irifyHome/IRifyHome.tsx',
-      './src/pages/mitm/MITMHacker/MITMHacker.tsx',
-      './src/pages/ai-agent/AIAgent.tsx',
-      // Aux 并发流：frame 到达后才挂载，冷开窗与卡片 chunk 并行
-      './src/pages/ai-agent/components/ConcurrentStreamCard/aiChildWindowConcurrentStreamCard/AIChildWindowConcurrentStreamCard.tsx',
-    ],
-    optimizeDepsEntries: [
-      'index.html',
-      'yakit-aux.html',
-      'src/**/*.{ts,tsx}',
-      '!src/**/*.d.ts', // 核心：排除声明文件
-      '!src/engineLinkStartup/**', // Link 入口由独立服务与配置扫描，避免主窗预构建混入 Link 依赖
-      '!src/**/__test__/**',
-      '!src/**/__tests__/**',
-      '!src/alibaba/ali-react-table-dist/**', // 第三方 dist 仅含 .d.ts，无需 crawl
-    ],
-    optimizeDepsInclude: [
-      'react',
-      'react-dom',
-      'react-dom/client',
-      'react/jsx-runtime',
-      'react/jsx-dev-runtime',
-      'react-dnd',
-      'react-dnd-html5-backend',
-      '@hello-pangea/dnd',
-      'antd',
-      'antd/es/date-picker/locale/zh_CN',
-      'antd/es/date-picker/locale/zh_TW',
-      'antd/es/date-picker/locale/en_US',
-      '@ant-design/icons',
-      'monaco-editor',
-      'react-monaco-editor',
-      'buffer',
-      'ahooks',
-      'lodash',
-      'lodash/omit',
-      'lodash/has',
-      'lodash/isArray',
-      'lodash/debounce',
-      'lodash/cloneDeep',
-      'zustand',
-      'zustand/middleware',
-      'zustand/traditional',
-      'copy-to-clipboard',
-      'react-copy-to-clipboard',
-      '@ant-design/icons/es/icons/CheckOutlined',
-      '@ant-design/icons/lib/icons/CheckOutlined',
-      'uuid',
-      'moment',
-      'moment/locale/zh-cn',
-      'moment/locale/zh-tw',
-      'moment/locale/en-gb',
-      're-resizable',
-      'react-draggable',
-      'react-sparklines',
-      'react-codemirror2',
-      'codemirror',
-      'codemirror/mode/javascript/javascript',
-      'codemirror/mode/xml/xml',
-      'codemirror/mode/css/css',
-      'codemirror/mode/python/python',
-      'codemirror/mode/markdown/markdown',
-      'codemirror/mode/php/php',
-      'codemirror/mode/ruby/ruby',
-      'codemirror/mode/shell/shell',
-      'codemirror/mode/sql/sql',
-      'codemirror/mode/yaml/yaml',
-      'codemirror/mode/dockerfile/dockerfile',
-      'codemirror/mode/htmlmixed/htmlmixed',
-      'codemirror/mode/clike/clike',
-      'codemirror/addon/hint/show-hint',
-      'codemirror/addon/hint/javascript-hint',
-      'codemirror/addon/selection/active-line',
-      'codemirror/addon/edit/matchbrackets',
-      '@uiw/react-md-editor',
-      'rehype-sanitize',
-      'streamdown',
-      '@streamdown/code',
-      '@streamdown/math',
-      '@streamdown/mermaid',
-      'prop-types',
-    ],
+    warmupClientFiles: industrial
+      ? [industrialEntry]
+      : [
+          // HTML / 入口壳层（显式 entries 会覆盖默认 html 推断，须保留）
+          './index.html',
+          './yakit-aux.html',
+          './src/index.tsx',
+          './src/auxWindow/aux-entry.tsx',
+          './src/newApp/NewApp.tsx',
+          './src/components/layout/UILayout.tsx',
+          // 已有动态边界：NewApp lazy MainOperator；UILayout lazy SoftwareSettings
+          './src/pages/MainOperator.tsx',
+          './src/pages/softwareSettings/SoftwareSettings.tsx',
+          // 多窗口入口：index.tsx 按 ?window= 首次渲染直接触发
+          './src/newApp/ChildNewApp.tsx',
+          './src/pages/irifyAiCodeAudit/MarkdownPdfPrint/MarkdownPdfPrintPage.tsx',
+          // 主窗模块初始化无条件动态 import
+          './src/pages/ai-agent/components/ConcurrentStreamCard/concurrentStream/concurrentStreamMainBridge.ts',
+          // UILayout lazy 化后启动即触发的动态边界（无条件挂载，visible=false 仍会初始化 lazy 模块）：
+          // 顶部状态条 PerformanceDisplay、项目导出弹窗、一键下载插件、带参插件弹窗
+          './src/components/layout/PerformanceDisplay.tsx',
+          './src/pages/softwareSettings/ProjectManage.tsx',
+          './src/pages/mitm/MITMServerHijacking/MITMPluginOnline.tsx',
+          './src/components/pluginHasParamsDrawer/PluginHasParamsDrawer.tsx',
+          // 发行版启动状态机自动选择的主体（inactive 页签 hasMounted=false，不预热）
+          './src/pages/EnterpriseJudgeLogin.tsx',
+          './src/pages/home/Home.tsx',
+          './src/pages/irifyHome/IRifyHome.tsx',
+          './src/pages/mitm/MITMHacker/MITMHacker.tsx',
+          './src/pages/ai-agent/AIAgent.tsx',
+          // Aux 并发流：frame 到达后才挂载，冷开窗与卡片 chunk 并行
+          './src/pages/ai-agent/components/ConcurrentStreamCard/aiChildWindowConcurrentStreamCard/AIChildWindowConcurrentStreamCard.tsx',
+        ],
+    optimizeDepsEntries: industrial
+      ? [industrialEntry]
+      : [
+          'index.html',
+          'yakit-aux.html',
+          'src/**/*.{ts,tsx}',
+          '!src/**/*.d.ts', // 核心：排除声明文件
+          '!src/engineLinkStartup/**', // Link 入口由独立服务与配置扫描，避免主窗预构建混入 Link 依赖
+          '!src/**/__test__/**',
+          '!src/**/__tests__/**',
+          '!src/alibaba/ali-react-table-dist/**', // 第三方 dist 仅含 .d.ts，无需 crawl
+        ],
+    optimizeDepsInclude: industrial
+      ? ['react', 'react-dom/client', 'react/jsx-runtime']
+      : [
+          'react',
+          'react-dom',
+          'react-dom/client',
+          'react/jsx-runtime',
+          'react/jsx-dev-runtime',
+          'react-dnd',
+          'react-dnd-html5-backend',
+          '@hello-pangea/dnd',
+          'antd',
+          'antd/es/date-picker/locale/zh_CN',
+          'antd/es/date-picker/locale/zh_TW',
+          'antd/es/date-picker/locale/en_US',
+          '@ant-design/icons',
+          'monaco-editor',
+          'react-monaco-editor',
+          'buffer',
+          'ahooks',
+          'lodash',
+          'lodash/omit',
+          'lodash/has',
+          'lodash/isArray',
+          'lodash/debounce',
+          'lodash/cloneDeep',
+          'zustand',
+          'zustand/middleware',
+          'zustand/traditional',
+          'copy-to-clipboard',
+          'react-copy-to-clipboard',
+          '@ant-design/icons/es/icons/CheckOutlined',
+          '@ant-design/icons/lib/icons/CheckOutlined',
+          'uuid',
+          'moment',
+          'moment/locale/zh-cn',
+          'moment/locale/zh-tw',
+          'moment/locale/en-gb',
+          're-resizable',
+          'react-draggable',
+          'react-sparklines',
+          'react-codemirror2',
+          'codemirror',
+          'codemirror/mode/javascript/javascript',
+          'codemirror/mode/xml/xml',
+          'codemirror/mode/css/css',
+          'codemirror/mode/python/python',
+          'codemirror/mode/markdown/markdown',
+          'codemirror/mode/php/php',
+          'codemirror/mode/ruby/ruby',
+          'codemirror/mode/shell/shell',
+          'codemirror/mode/sql/sql',
+          'codemirror/mode/yaml/yaml',
+          'codemirror/mode/dockerfile/dockerfile',
+          'codemirror/mode/htmlmixed/htmlmixed',
+          'codemirror/mode/clike/clike',
+          'codemirror/addon/hint/show-hint',
+          'codemirror/addon/hint/javascript-hint',
+          'codemirror/addon/selection/active-line',
+          'codemirror/addon/edit/matchbrackets',
+          '@uiw/react-md-editor',
+          'rehype-sanitize',
+          'streamdown',
+          '@streamdown/code',
+          '@streamdown/math',
+          '@streamdown/mermaid',
+          'prop-types',
+        ],
     // 主窗既有 dev 行为：过滤 sass 弃用警告、预构建对齐 esnext
     scssWarnFilter: true,
     optimizeDepsEsbuild: true,
