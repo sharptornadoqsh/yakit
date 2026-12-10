@@ -75,7 +75,7 @@ const ModelGroup: React.FC<{
   )
 }
 
-export const AIModelSettings: React.FC = () => {
+export const AIModelSettings: React.FC<{ apiServicesOnly?: boolean }> = ({ apiServicesOnly = false }) => {
   const { t } = useI18nNamespaces(['setting', 'aiAgent', 'yakitUi'])
   const [modelType, setModelType] = useState<AIModelType>('online')
   const [localTotal, setLocalTotal] = useState(0)
@@ -230,31 +230,33 @@ export const AIModelSettings: React.FC = () => {
         <div className={styles['page-title']}>{t('SettingsPage.item.ai-model')}</div>
         <div className={styles['toolbar']}>
           <div className={styles['toolbar-left']}>
-            <YakitSegmented
-              size="small"
-              value={modelType}
-              options={[
-                {
-                  label: (
-                    <span className={styles['tab-label']}>
-                      <GlobeAltOutlined size={14} color="currentColor" />
-                      {t('AIModelList.online')}
-                    </span>
-                  ),
-                  value: 'online',
-                },
-                {
-                  label: (
-                    <span className={styles['tab-label']}>
-                      <DesktopComputerOutlined size={14} color="currentColor" />
-                      {t('AIModelList.local')}
-                    </span>
-                  ),
-                  value: 'local',
-                },
-              ]}
-              onChange={(v) => setModelType(v as AIModelType)}
-            />
+            {!apiServicesOnly && (
+              <YakitSegmented
+                size="small"
+                value={modelType}
+                options={[
+                  {
+                    label: (
+                      <span className={styles['tab-label']}>
+                        <GlobeAltOutlined size={14} color="currentColor" />
+                        {t('AIModelList.online')}
+                      </span>
+                    ),
+                    value: 'online',
+                  },
+                  {
+                    label: (
+                      <span className={styles['tab-label']}>
+                        <DesktopComputerOutlined size={14} color="currentColor" />
+                        {t('AIModelList.local')}
+                      </span>
+                    ),
+                    value: 'local',
+                  },
+                ]}
+                onChange={(v) => setModelType(v as AIModelType)}
+              />
+            )}
             <div className={styles['toolbar-desc']}>
               {modelType === 'online' ? t('AIModelList.onlineTooltip') : t('AIModelList.localTooltip')}
             </div>

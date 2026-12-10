@@ -9,9 +9,9 @@ const PAGE_SIZE = 100
 const docExtensions = new Set(['.txt', '.md', '.pdf', '.docx', '.xlsx', '.csv', '.json', '.png', '.jpg', '.jpeg'])
 const pendingImportNames = new Set()
 
-function rpc(client, method, params) {
+function rpc(client, method, params, timeout = 30_000) {
   return new Promise((resolve, reject) =>
-    client[method](params, { deadline: Date.now() + 30_000 }, (error, result) =>
+    client[method](params, { deadline: Date.now() + timeout }, (error, result) =>
       error ? reject(error) : resolve(result),
     ),
   )
@@ -323,22 +323,22 @@ function register(win, getClient) {
       return work(event, params)
     })
   const handle = (channel, work) => handleLocal(channel, (event, params) => work(event, getClient(), params))
-  // 工作台自定义模型不依赖知识引擎；只有主动选用引擎配置时才获取客户端。
-  const modelRpc = (resolveClient, method, params) => rpc(resolveClient(), method, params)
+  const openModels = require('./industrialNativeModels').registerModelWindow(
+    win,
+    require('electron'),
+    getClient,
+    rpc,
+    assertTrustedAppSender,
+  )
+  handleLocal('industrial-model-open', openModels)
+  handle(
+    'industrial-model-active-name',
+    async (_event, client) => (await require('./industrialNativeChat').openNativeChat(client, rpc)).model,
+  )
   handle('industrial-knowledge-list', (_, client) => listLibraries(client))
   handleLocal('industrial-model-embedding-get', () => runtime.models.getSettings())
   handleLocal('industrial-model-embedding-set', (_e, p) => runtime.models.setSettings(p))
   handleLocal('industrial-model-embedding-test', () => runtime.models.probe())
-  handleLocal('industrial-model-chat-get', () => runtime.models.getChatSettings(getClient, modelRpc))
-  handleLocal('industrial-model-chat-set', async (_e, p) => {
-    await runtime.models.setChatSettings(p)
-    return runtime.models.getChatSettings(getClient, modelRpc)
-  })
-  handleLocal('industrial-model-chat-test', async () => {
-    const m = await runtime.models.openChat(getClient, modelRpc)
-    await m.chat([{ role: 'user', content: '连接测试。请回复“就绪”。' }])
-    return { model: m.model }
-  })
   handle('industrial-jobs-list', () => runtime.jobs.list())
   handle('industrial-jobs-pause', (_e, _c, id) => runtime.jobs.cancel(id))
   handle('industrial-jobs-retry', (_e, c, id) => runtime.retry(c, id))

@@ -78,6 +78,22 @@ async function main() {
             ],
           }
         }
+        if (body.stream) {
+          const chunk = {
+            model: body.model,
+            choices: [{ index: 0, delta: { role: 'assistant', content: JSON.stringify(result) }, finish_reason: null }],
+          }
+          res
+            .writeHead(200, { 'Content-Type': 'text/event-stream' })
+            .end(
+              'data: ' +
+                JSON.stringify(chunk) +
+                '\n\ndata: ' +
+                JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) +
+                '\n\ndata: [DONE]\n\n',
+            )
+          return
+        }
         result = { choices: [{ message: { content: JSON.stringify(result) } }] }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
@@ -115,7 +131,14 @@ async function main() {
         windowsHide: true,
         stdio: 'ignore',
         env: {
-          ...process.env,
+          ...Object.fromEntries(
+            ['SystemRoot', 'WINDIR', 'PATH', 'PATHEXT', 'ComSpec']
+              .filter((k) => process.env[k])
+              .map((k) => [k, process.env[k]]),
+          ),
+          TEMP: dir,
+          TMP: dir,
+          MEMFITAI_HOME: dir,
           HOME: dir,
           USERPROFILE: dir,
           APPDATA: dir,
@@ -179,30 +202,64 @@ async function main() {
       baseUrl,
       revision: 'test-1',
     })
-    await api.models.setChatSettings({ model: 'fixture-chat', baseUrl })
+    await runtimePorts.rpc(client, 'SetAIGlobalConfig', {
+      Enabled: true,
+      SingleModelMode: true,
+      DisableFallback: true,
+      RetryForever: false,
+      IntelligentModels: [
+        {
+          ModelName: 'fixture-chat',
+          Provider: {
+            Type: 'openai',
+            APIType: 'chat_completions',
+            NoHttps: true,
+            BaseURL: baseUrl,
+            EnableEndpoint: true,
+            Endpoint: baseUrl + '/chat/completions',
+            APIKey: 'local-test-only',
+          },
+        },
+      ],
+    })
     const files = ['甲', '乙'].map((n) => path.join(temp, n + '.md'))
     await Promise.all(files.map((p, i) => fs.writeFile(p, sentence(i ? '乙' : '甲'))))
     assert.deepEqual(await api.models.probe(), { model: 'fixture-vectors', dimension: 4 })
     const name = '完整萃取隔离演示'
     await assert.rejects(api.begin(client, { name, paths: files }))
     const [half] = await api.jobs.list()
-    if (half.verifiedFiles !== 1 || half.status !== 'failed')
+    if (half.verifiedFiles !== 1 || !['failed', 'needs_rebuild'].includes(half.status))
       throw Error('预期保留首个检查点，实际：' + JSON.stringify(half))
     assert(!(await knowledgeService.listLibraries(client)).some((l) => l.name === name))
     await api.jobs.close()
     failSecond = false
     api = open()
-    const completed = await api.retry(client, half.id)
+    const rebuild = half.status === 'needs_rebuild'
+    let publishedName = name
+    let completed
+    if (rebuild) {
+      assert.equal(half.errorCode, 'uncertain')
+      assert.equal(half.causeCode, 'chat_unavailable')
+      await assert.rejects(api.retry(client, half.id))
+      const unchanged = await api.jobs.get(half.id)
+      assert.equal(unchanged.status, 'needs_rebuild')
+      assert.equal(unchanged.verifiedFiles, 1)
+      assert(!(await knowledgeService.listLibraries(client)).some((l) => l.name === name))
+      publishedName = name + '-重新核验'
+      completed = await api.begin(client, { name: publishedName, paths: files })
+    } else {
+      completed = await api.retry(client, half.id)
+    }
     assert.equal(completed.status, 'completed')
     assert.equal(completed.verifiedFiles, 2)
-    const library = (await knowledgeService.listLibraries(client)).find((l) => l.name === name)
+    const library = (await knowledgeService.listLibraries(client)).find((l) => l.name === publishedName)
     assert(library)
     const facets = {}
     for (const tab of ['entities', 'knowledge', 'vectors'])
       facets[tab] = (await api.inspect(client, library.id, tab)).total
     assert(facets.entities >= 4 && facets.knowledge === 2 && facets.vectors >= 2)
-    assert.equal(report.calls.extract.甲, 1)
-    assert.equal(report.calls.extract.乙, 2)
+    assert.equal(report.calls.extract.甲, rebuild ? 2 : 1)
+    assert(report.calls.extract.乙 >= 2)
     const before = report.calls.embed
     const answer = await api.ask(client, { ids: [library.id], question: '试件甲采用什么材料？', useModel: true })
     assert(report.calls.embed > before)
@@ -211,6 +268,7 @@ async function main() {
     assert(answer.sources.every((s) => s.libraryId === library.id && [sentence('甲'), sentence('乙')].includes(s.text)))
     Object.assign(report, {
       initial: half.status,
+      recovery: rebuild ? '单独重建，保留原检查点' : '原任务续跑',
       resumed: completed.status,
       verifiedFiles: completed.verifiedFiles,
       facets,

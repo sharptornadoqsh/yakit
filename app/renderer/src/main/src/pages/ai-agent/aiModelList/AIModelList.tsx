@@ -74,7 +74,7 @@ import type { ThirdPartyApplicationConfig } from '@/components/configNetwork/Con
 import classNames from 'classnames'
 import { YakitHint } from '@/components/yakitUI/YakitHint/YakitHint'
 import { YakitCheckbox } from '@/components/yakitUI/YakitCheckbox/YakitCheckbox'
-import { onOpenLocalFileByPath } from '@/pages/notepadManage/notepadManage/utils'
+import { onOpenLocalFileByPath } from '@/utils/openLocalFileLocation'
 import emiter from '@/utils/eventBus/eventBus'
 import { getMainOperatorPageBodyContainerOrBody } from '@/utils/getMainOperatorPageBodyContainer'
 import {

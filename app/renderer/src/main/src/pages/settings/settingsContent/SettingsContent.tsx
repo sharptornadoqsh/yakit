@@ -28,7 +28,7 @@ const SettingsPanels: Record<SettingsAnchor, ComponentType<SettingsPanelProps>> 
   'system-proxy': SystemProxySettings,
   'global-config': GlobalConfigSettings,
   'ai-config': AIConfigSettings,
-  'ai-model': AIModelSettings,
+  'ai-model': () => <AIModelSettings />,
   'yak-mcp': YakMcpSettings,
   'right-click-plugins': RightClickPluginsSettings,
 }

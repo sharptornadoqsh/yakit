@@ -4,6 +4,7 @@ const { createExtractionJobs } = require('./industrialExtractionJobs')
 const { createEmbeddingService, ENGINE_PROFILE } = require('./industrialEmbedding')
 const { libraryViews } = require('./industrialLibraryViews')
 const { askKnowledge } = require('./industrialKnowledgeQA')
+const { openNativeChat } = require('./industrialNativeChat')
 
 const SCHEMA = 'industrial.full.v2'
 const hash = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex')
@@ -13,22 +14,22 @@ function classify(error) {
   const code = /beta10|引擎版本/.test(s)
     ? 'engine_version'
     : /明文|未识别|可识别正文|可核对的正文|表格格式|分辨率|文件格式|图片解码|需在 Windows/.test(s)
-      ? 'source_format'
-      : /没有有效|未提取到|逐字核对的原文|实体名称|实体清单|条目清单|未返回约定的 JSON/.test(s)
-        ? 'generation_output'
-        : /维度|dimension|模型名与/.test(s)
-          ? 'embedding_dimension'
-          : /401|403|鉴权|密钥|unauthenticated/i.test(s)
-            ? 'embedding_auth'
-            : /超时|deadline|timed?\s*out/i.test(s)
-              ? 'embedding_timeout'
-              : /生成模型|生成服务|聊天模型/.test(s)
-                ? 'chat_unavailable'
-                : /已存在|同名/.test(s)
-                  ? 'name_conflict'
-                  : /嵌入|embedding|向量|内网|模型服务/i.test(s)
-                    ? 'embedding_unavailable'
-                    : 'engine_connection'
+    ? 'source_format'
+    : /没有有效|未提取到|逐字核对的原文|实体名称|实体清单|条目清单|未返回约定的 JSON/.test(s)
+    ? 'generation_output'
+    : /维度|dimension|模型名与/.test(s)
+    ? 'embedding_dimension'
+    : /401|403|鉴权|密钥|unauthenticated/i.test(s)
+    ? 'embedding_auth'
+    : /超时|deadline|timed?\s*out/i.test(s)
+    ? 'embedding_timeout'
+    : /生成模型|生成服务|聊天模型/.test(s)
+    ? 'chat_unavailable'
+    : /已存在|同名/.test(s)
+    ? 'name_conflict'
+    : /嵌入|embedding|向量|内网|模型服务/i.test(s)
+    ? 'embedding_unavailable'
+    : 'engine_connection'
   return Object.assign(new Error('知识任务未完成。'), { jobCode: code })
 }
 function metadata(lib) {
@@ -69,7 +70,7 @@ function createKnowledgeRuntime({ directory, safeStorage, onProgress, models, jo
   const implementation = () => adapter || require('./industrialEmbeddingAdapter')
   async function config(options = {}) {
     const c = await models.getSettings()
-    if (!c.profileId) throw new Error('请先在“模型与连接”选择内网 Embedding 或明确启用引擎默认服务。')
+    if (!c.profileId) throw new Error('请先在“模型与连接”选择 Embedding 或明确启用引擎默认服务。')
     const recipe = recipeOf(options)
     const suffix =
       recipe.granularity === 'Medium' && !recipe.tags.length
@@ -124,8 +125,8 @@ function createKnowledgeRuntime({ directory, safeStorage, onProgress, models, jo
           if (group.providerFingerprint !== ENGINE_PROFILE) {
             provider = await models.openProvider(group.providerFingerprint)
             await provider.embed(['工控连接测试'])
-            const chat = await models.openChat(client, rpc)
-            generation = { baseUrl: chat.baseUrl || '', model: chat.model }
+            const chat = await openNativeChat(client, rpc)
+            generation = chat.fingerprint
             provider = { ...provider, chat: chat.chat, chatModel: chat.model }
           }
           let lib
@@ -150,7 +151,7 @@ function createKnowledgeRuntime({ directory, safeStorage, onProgress, models, jo
                       model: provider.model,
                       dimension: provider.dimension,
                       revision: provider.revision,
-                      chatFingerprint: hash([generation.baseUrl, generation.model]),
+                      chatFingerprint: generation,
                     }
                   : {}),
                 sources: ctx.files.map(({ name, sha256, size }) => ({ name, sha256, size })),
@@ -171,7 +172,7 @@ function createKnowledgeRuntime({ directory, safeStorage, onProgress, models, jo
           }
           lib = (await owned({ ...ctx, targetId: validId(lib.ID) })).lib
           const m = metadata(lib)
-          if (provider && m.chatFingerprint !== hash([generation.baseUrl, generation.model]))
+          if (provider && m.chatFingerprint !== generation)
             throw Object.assign(new Error('配置已变化。'), { needsRebuild: true })
           savedInventory = await views.inventory(client, lib)
           return validId(lib.ID)
@@ -330,7 +331,7 @@ function createKnowledgeRuntime({ directory, safeStorage, onProgress, models, jo
             provider,
           )
         },
-        chat: () => models.openChat(client, rpc),
+        chat: () => openNativeChat(client, rpc),
       })
     },
   }

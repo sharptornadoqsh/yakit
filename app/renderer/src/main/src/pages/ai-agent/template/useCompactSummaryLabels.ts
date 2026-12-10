@@ -20,7 +20,7 @@ export const useCompactSummaryLabels = () => {
 
   useLayoutEffect(() => {
     const row = ref.current
-    if (!row) return
+    if (!row || typeof ResizeObserver === 'undefined') return
 
     let sizes: { tags: HTMLElement[]; full: number[]; compact?: number[] } | undefined
     const update = () => {

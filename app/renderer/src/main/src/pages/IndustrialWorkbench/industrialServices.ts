@@ -66,13 +66,6 @@ export interface EmbeddingInput {
   revision?: string
   apiKey?: string | null
 }
-export interface ChatSettings {
-  source: 'workbench' | 'engine' | 'none'
-  useEngine?: boolean
-  baseUrl: string
-  model: string
-  hasKey: boolean
-}
 export interface IndustrialServices {
   getLibraryGraph(id: string, selectedIds?: string[], depth?: number): Promise<LibraryGraph>
   listKnowledgeDependencies(): Promise<KnowledgeDependency[]>
@@ -81,14 +74,8 @@ export interface IndustrialServices {
   getEmbeddingSettings(): Promise<EmbeddingSettings>
   setEmbeddingSettings(value: EmbeddingInput): Promise<EmbeddingSettings>
   testEmbedding(): Promise<{ model: string; dimension: number }>
-  getChatSettings(): Promise<ChatSettings>
-  setChatSettings(value: {
-    baseUrl?: string
-    model?: string
-    apiKey?: string | null
-    useEngine?: boolean
-  }): Promise<ChatSettings>
-  testChat(): Promise<{ model: string }>
+  openModelSettings(): Promise<void>
+  activeModelName(): Promise<string>
   askKnowledge(
     ids: string[],
     question: string,

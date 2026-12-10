@@ -2,6 +2,7 @@ import type { ExtractionOptions, IndustrialServices } from './industrialServices
 
 declare global {
   interface Window {
+    industrialModelHost?: { invoke(method: string, params?: unknown): Promise<unknown> }
     industrialDesktop?: IndustrialServices & {
       ready(): void
       onConnected(callback: () => void): void

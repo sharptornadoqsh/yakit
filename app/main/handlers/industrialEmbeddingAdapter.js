@@ -26,9 +26,9 @@ async function preflight(client, { libraryId, libraryName }, provider, writing) 
     provider.dimension > 65536 ||
     typeof provider.embed !== 'function'
   )
-    throw new Error('请先验证并选择内网嵌入模型。')
+    throw new Error('请先验证并选择嵌入模型。')
   if (writing && (!trimmed(provider.chatModel, 256) || typeof provider.chat !== 'function'))
-    throw new Error('语义萃取必须配置内网生成模型；未向默认服务发送资料。')
+    throw new Error('语义萃取需要配置 Memfit 生成模型；未向默认服务发送资料。')
   const version = await rpc(client, 'Version', {})
   if (!/^v?1\.4\.9-beta10$/.test(version.Version || ''))
     throw new Error('当前固定适配仅验证了 Yak 1.4.9-beta10；未修改知识库。')
@@ -43,15 +43,15 @@ const INSTRUCTION =
   '{"entries":[{"title":"短标题","quote":"原文的连续完整引文","entities":[{"name":"引文中的原名","type":"类型"}],"relations":[{"from":"实体原名","to":"实体原名","type":"原文明示的关系"}]}]}。' +
   '以部件、材料、工序、设备、文件和测量项为实体；不推测参数或关系。无有效条款时返回空数组。'
 function validateExtraction(reply, chunk, source, buildMode) {
-  if (typeof reply !== 'string' || reply.length > 128000) throw new Error('内网生成模型返回无效。')
+  if (typeof reply !== 'string' || reply.length > 128000) throw new Error('生成模型返回无效。')
   const raw = reply.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, '')
   let entries
   try {
     entries = JSON.parse(raw).entries
   } catch {
-    throw new Error('内网生成模型未返回约定的 JSON。')
+    throw new Error('生成模型未返回约定的 JSON。')
   }
-  if (!Array.isArray(entries) || entries.length > 32) throw new Error('内网模型的条目清单无效。')
+  if (!Array.isArray(entries) || entries.length > 32) throw new Error('生成模型的条目清单无效。')
   const seen = new Set()
   return entries.map((item) => {
     if (

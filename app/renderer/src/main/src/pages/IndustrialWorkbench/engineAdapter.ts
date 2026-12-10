@@ -44,9 +44,8 @@ export const getEmbeddingSettings: IndustrialServices['getEmbeddingSettings'] = 
 export const setEmbeddingSettings: IndustrialServices['setEmbeddingSettings'] = (v) =>
   knowledgePort().setEmbeddingSettings(v)
 export const testEmbedding: IndustrialServices['testEmbedding'] = () => knowledgePort().testEmbedding()
-export const getChatSettings: IndustrialServices['getChatSettings'] = () => knowledgePort().getChatSettings()
-export const setChatSettings: IndustrialServices['setChatSettings'] = (v) => knowledgePort().setChatSettings(v)
-export const testChat: IndustrialServices['testChat'] = () => knowledgePort().testChat()
+export const openModelSettings = () => knowledgePort().openModelSettings()
+export const activeModelName = () => knowledgePort().activeModelName()
 export const askKnowledge: IndustrialServices['askKnowledge'] = (ids, q, useModel = false) =>
   knowledgePort().askKnowledge(ids, q, useModel)
 export const inspectLibrary: IndustrialServices['inspectLibrary'] = (id, tab, page = 1, q = '') =>

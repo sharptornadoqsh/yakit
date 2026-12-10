@@ -31,8 +31,7 @@ import {
   providerToListAiModelConfig,
   YAK_SCRIPT_PROVIDER,
 } from '@/pages/ai-agent/aiModelList/aiModelForm/providerConfig'
-import { YakScriptModelFields } from './YakScriptModelFields'
-import providerExample from './yakProviderExample.yak?raw'
+import { YakScriptModelFields, providerExample } from '@/components/configNetwork/modelDesktopExtras'
 import {
   buildReasoningEffortOptions,
   effortProbeResultFromResponse,
@@ -48,7 +47,7 @@ import {
   sortMemfitNameFirst,
 } from '@/pages/ai-agent/aiModelList/utils'
 import { cloneDeep } from 'lodash'
-import { InputHTTPHeaderForm } from '@/pages/mitm/MITMRule/MITMRuleFromModal'
+import { InputHTTPHeaderForm } from './InputHTTPHeaderForm'
 import { YakitTag } from '../yakitUI/YakitTag/YakitTag'
 import type { HTTPHeader } from '@/pages/mitm/MITMContentReplacerHeaderOperator'
 import YakitCollapse from '../yakitUI/YakitCollapse/YakitCollapse'
@@ -231,8 +230,8 @@ const buildDefaultAIFormItemsForType = (typeVal: string, t: TFunction) => {
               }),
             }
           : item.Name === 'model'
-            ? { ...item, Verbose: t('ConfigNetworkPage.scriptConfigName') }
-            : item,
+          ? { ...item, Verbose: t('ConfigNetworkPage.scriptConfigName') }
+          : item,
       )
   }
   const { isRequired, data } = isShowRequiredApiKey(typeVal)
@@ -613,8 +612,8 @@ export const NewAIThirdPartyApplicationConfigBase: React.FC<NewAIThirdPartyAppli
             const newOptions = hasDefault
               ? modalNamelist
               : name
-                ? [{ label: name, value: name }, ...modalNamelist]
-                : modalNamelist
+              ? [{ label: name, value: name }, ...modalNamelist]
+              : modalNamelist
             setModelNameAllOptions(newOptions)
             yakitNotify('success', t('ConfigNetworkPage.fetchModelListSuccess'))
           })

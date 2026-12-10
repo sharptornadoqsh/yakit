@@ -11,7 +11,6 @@ import { NetWorkApi } from '@/services/fetch'
 import type { API } from '@/services/swagger/resposeType'
 import emiter from '@/utils/eventBus/eventBus'
 import { yakitNotify } from '@/utils/notification'
-import { openABSFileLocated } from '@/utils/openWebsite'
 import type { Paging } from '@/utils/yakQueryHTTPFlow'
 import cloneDeep from 'lodash/cloneDeep'
 import { v4 as uuidv4 } from 'uuid'
@@ -221,24 +220,7 @@ export const saveDialogAndGetLocalFileInfo: APIFunc<string, SaveDialogResponse> 
   })
 }
 
-export const onOpenLocalFileByPath: APIFunc<string, boolean> = (path, hiddenError) => {
-  return new Promise((resolve, reject) => {
-    ipcRenderer
-      .invoke('is-file-exists', path)
-      .then((flag: boolean) => {
-        if (flag) {
-          openABSFileLocated(path)
-        } else {
-          if (!hiddenError) yakitNotify('error', `目标文件已不存在`)
-        }
-        resolve(flag)
-      })
-      .catch((error) => {
-        if (!hiddenError) yakitNotify('error', `目标文件已不存在${error}`)
-        reject(error)
-      })
-  })
-}
+export { onOpenLocalFileByPath } from '@/utils/openLocalFileLocation'
 
 export interface CreateNoteRequest {
   Title: string

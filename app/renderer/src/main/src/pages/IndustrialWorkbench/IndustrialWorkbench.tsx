@@ -12,7 +12,7 @@ import {
   type ReviewedRule,
   type SourceEntry,
 } from './cardRecords'
-import { askKnowledge, extractLibrary, listLibraries, searchLibraryEntries } from './engineAdapter'
+import { askKnowledge, extractLibrary, listLibraries, searchLibraryEntries, openModelSettings } from './engineAdapter'
 import {
   identifyDrawing,
   drawingSourceRef,
@@ -89,9 +89,8 @@ function HoldDialog({ hold, onClose, onInspect }: { hold: BatchHold; onClose: ()
 
 export default function IndustrialWorkbench() {
   const [view, setView] = useState<'chat' | 'knowledge' | 'history'>('chat')
-  const [modelSection, setModelSection] = useState<'chat' | 'embedding' | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const settingsDialog = useRef<HTMLDialogElement>(null)
-  const settingsOpen = modelSection !== null
   useEffect(() => {
     if (!settingsOpen) return
     const dialog = settingsDialog.current
@@ -100,6 +99,7 @@ export default function IndustrialWorkbench() {
   }, [settingsOpen])
   const [binding, setBinding] = useState(false)
   const [showScope, setShowScope] = useState(false)
+  const [showProgress, setShowProgress] = useState<boolean>()
   const [sideTab, setSideTab] = useState<'card' | 'extract'>('card')
   const [followed, setFollowed] = useState('')
   const jobs = useExtractionHistory()
@@ -107,13 +107,27 @@ export default function IndustrialWorkbench() {
   const [extracting, setExtracting] = useState(false)
   const [extractProgress, setExtractProgress] = useState('')
   const [session, setSession] = useState<WorkSession>(freshSession)
+  const progressVisible = view !== 'chat' || (showProgress ?? !!(session.drawings.length || session.flow || showScope))
   const current = useRef(session)
   const [history, setHistory] = useState<WorkSession[]>([])
+  const [historyQuery, setHistoryQuery] = useState('')
+  const filter = historyQuery.trim().toLocaleLowerCase()
+  const matchingSessions = history.filter(
+    (s) =>
+      !filter ||
+      [...s.drawings.map((d) => d.name), ...(s.messages || []).map((m) => m.text)].some((text) =>
+        text.toLocaleLowerCase().includes(filter),
+      ),
+  )
   const [booted, setBooted] = useState(false)
   const [saved, setSaved] = useState('正在读取本机记录')
   const [busy, setBusy] = useState('')
   const lock = useRef(false)
   const [message, setMessage] = useState('')
+  const configureChat = () => {
+    void openModelSettings().catch((error) => setMessage('打开 Memfit 模型设置失败：' + errorText(error)))
+  }
+  const configureModels = () => (view === 'knowledge' ? setSettingsOpen(true) : configureChat())
   const [libraries, setLibraries] = useState<{ id: string; name: string }[]>([])
   const [libError, setLibError] = useState('')
   const [refreshEpoch, setRefreshEpoch] = useState(0)
@@ -155,6 +169,7 @@ export default function IndustrialWorkbench() {
   const writes = useRef(Promise.resolve())
   const seq = useRef(0)
   const openSession = (s: WorkSession) => {
+    setShowProgress(undefined)
     setBinding(false)
     setShowScope(false)
     setSideTab('card')
@@ -619,6 +634,7 @@ export default function IndustrialWorkbench() {
       return
     }
     setSideTab('card')
+    setShowProgress(true)
     setShowScope(target === 'scope')
     requestAnimationFrame(() => {
       const element = document.getElementById(target === 'scope' ? 'industrial-scope' : 'industrial-tasks')
@@ -749,7 +765,7 @@ export default function IndustrialWorkbench() {
     }
   }
   return (
-    <div className={styles.workspace}>
+    <div className={styles.workspace} data-chat-wide={!progressVisible || undefined}>
       <div className={styles.topBar}>
         <strong>
           Memfit <span>工控工作台</span>
@@ -773,7 +789,7 @@ export default function IndustrialWorkbench() {
           >
             知识库
           </button>
-          <button aria-haspopup="dialog" onClick={() => setModelSection(view === 'knowledge' ? 'embedding' : 'chat')}>
+          <button aria-haspopup="dialog" onClick={configureModels}>
             模型配置
           </button>
         </nav>
@@ -815,11 +831,7 @@ export default function IndustrialWorkbench() {
               {label}
             </button>
           ))}
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setModelSection(view === 'knowledge' ? 'embedding' : 'chat')}
-          >
+          <button type="button" aria-haspopup="dialog" onClick={configureModels}>
             模型与连接
           </button>
           <button type="button" onClick={() => openAction('binding')}>
@@ -855,16 +867,26 @@ export default function IndustrialWorkbench() {
           </>
         ) : (
           <>
-            <small>本机会话</small>
+            <small>会话历史</small>
+            <input
+              type="search"
+              aria-label="搜索会话历史"
+              placeholder="搜索图纸或对话内容"
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+            />
             <div className={styles.railList}>
-              {history.map((s) => (
+              {filter && !matchingSessions.length && <small>没有匹配的会话</small>}
+              {matchingSessions.map((s) => (
                 <button
                   disabled={disabled}
                   key={s.id}
                   aria-current={s.id === session.id}
                   onClick={() => openSession(s)}
                 >
-                  {sessionName(s)}
+                  {s.drawings[0]?.name ||
+                    s.messages?.find((m) => m.role === 'user')?.text.slice(0, 32) ||
+                    sessionName(s)}
                 </button>
               ))}
             </div>
@@ -890,8 +912,18 @@ export default function IndustrialWorkbench() {
           </div>
           <div className={styles.actions}>
             <span className={styles.badge}>{saved}</span>
+            {view === 'chat' && (
+              <button
+                type="button"
+                aria-expanded={progressVisible}
+                aria-controls="industrial-progress"
+                onClick={() => setShowProgress(!progressVisible)}
+              >
+                工艺进度
+              </button>
+            )}
             {view === 'knowledge' && (
-              <button type="button" aria-haspopup="dialog" onClick={() => setModelSection('embedding')}>
+              <button type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
                 配置嵌入模型
               </button>
             )}
@@ -922,7 +954,7 @@ export default function IndustrialWorkbench() {
               attach={(files) => void addDrawings(files)}
               send={chatSend}
               action={openAction}
-              configureModel={() => setModelSection('chat')}
+              configureModel={configureChat}
               setReuseReviewed={(reuseReviewed) => commit({ ...current.current, reuseReviewed })}
             />
             {!binding && libError && <p role="alert">{libError}</p>}
@@ -1050,7 +1082,7 @@ export default function IndustrialWorkbench() {
                     <strong>知识库检索 · Embedding</strong>
                     <p>自定义模型既为文档建立向量索引，也将提问转为向量，在本批所选库中查找相关原文。</p>
                   </div>
-                  <button type="button" aria-haspopup="dialog" onClick={() => setModelSection('embedding')}>
+                  <button type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
                     设置检索模型
                   </button>
                 </div>
@@ -1095,7 +1127,8 @@ export default function IndustrialWorkbench() {
                   开始萃取
                 </button>
                 <p>
-                  自定义内网模式会将所选文件片段发送至内网生成模型提取知识（完整模式还提取实体关系），并向绑定的向量服务发送待索引文本。显式选择引擎默认服务可能联网。
+                  自定义索引会将所选文件片段发送至 Memfit
+                  当前生成服务提取知识（完整模式还提取实体关系），并向绑定的向量服务发送待索引文本。显式选择引擎默认服务可能联网。
                 </p>
                 {extractionNote && <p>{extractionNote}</p>}
                 <KnowledgeTransfer libraries={libraries} onImported={refreshLibraries} />
@@ -1127,7 +1160,7 @@ export default function IndustrialWorkbench() {
           </fieldset>
         )}
       </main>
-      <aside className={styles.inspector} aria-label="任务进度">
+      <aside id="industrial-progress" className={styles.inspector} aria-label="任务进度" hidden={!progressVisible}>
         <div className={styles.inspectorHeader}>
           <span className={styles.kicker}>当前工作区</span>
           <h2>流程与进度</h2>
@@ -1573,23 +1606,23 @@ export default function IndustrialWorkbench() {
           </fieldset>
         )}
       </aside>
-      {modelSection && (
+      {settingsOpen && (
         <dialog
           ref={settingsDialog}
           className={`${styles.dialog} ${styles.settingsDialog}`}
           aria-labelledby="industrial-model-title"
-          onCancel={() => setModelSection(null)}
+          onCancel={() => setSettingsOpen(false)}
         >
           <header className={styles.sectionHead}>
             <div>
               <span className={styles.kicker}>工控工作台 / AI 设置</span>
-              <h2 id="industrial-model-title">模型配置</h2>
+              <h2 id="industrial-model-title">知识库检索模型</h2>
             </div>
-            <button type="button" aria-label="关闭模型配置" onClick={() => setModelSection(null)}>
+            <button type="button" aria-label="关闭模型配置" onClick={() => setSettingsOpen(false)}>
               关闭
             </button>
           </header>
-          <ConnectionSettings section={modelSection} onSectionChange={setModelSection} />
+          <ConnectionSettings />
         </dialog>
       )}
       {dialog?.type === 'hold' && (

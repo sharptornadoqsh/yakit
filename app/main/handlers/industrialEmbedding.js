@@ -31,7 +31,7 @@ function endpoint(input, operation) {
   try {
     u = new URL(input)
   } catch {
-    throw new Error('请输入完整的本机或内网 HTTP(S) 服务地址。')
+    throw new Error('请输入完整的 HTTP(S) 服务地址。')
   }
   if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) {
     throw new Error('模型地址仅接受 HTTP(S)，不得内含凭据、查询参数或片段。')
@@ -42,34 +42,48 @@ function endpoint(input, operation) {
   return u
 }
 
-async function privateTarget(u, lookup = dns.lookup) {
+function serviceNetwork(ip) {
+  if (privateAddress(ip)) return 'lan'
+  if (net.isIP(ip) === 6) return /^[23]/.test(ip) && !/^2001:db8:/i.test(ip) ? 'https' : ''
+  if (net.isIP(ip) !== 4) return ''
+  const [a, b] = ip.split('.').map(Number)
+  return a > 0 &&
+    a < 224 &&
+    !(a === 169 && b === 254) &&
+    !(a === 100 && b >= 64 && b <= 127) &&
+    !(a === 198 && (b === 18 || b === 19))
+    ? 'https'
+    : ''
+}
+async function modelTarget(u, lookup = dns.lookup) {
   const host = u.hostname.replace(/^\[|\]$/g, '')
-  if (net.isIP(host)) {
-    if (!privateAddress(host)) throw new Error('本模式只允许本机或内网地址，不会向公网发送资料。')
-    return { address: host, family: net.isIP(host) }
-  }
   let timer
   let rows
   try {
-    rows = await Promise.race([
-      lookup(host, { all: true }),
-      new Promise((_, fail) => {
-        timer = setTimeout(() => fail(new Error()), 5000)
-      }),
-    ])
+    rows = net.isIP(host)
+      ? [{ address: host, family: net.isIP(host) }]
+      : await Promise.race([
+          lookup(host, { all: true }),
+          new Promise((_, fail) => {
+            timer = setTimeout(() => fail(new Error()), 5000)
+          }),
+        ])
   } catch {
     throw new Error('模型服务域名解析失败或超时。')
   } finally {
     clearTimeout(timer)
   }
-  if (!rows?.length || rows.some((r) => !privateAddress(r.address)))
-    throw new Error('模型服务未完全解析到本机或内网地址。')
-  return rows.find((r) => r.family === 4) || rows[0]
+  const network = rows?.length && serviceNetwork(rows[0].address)
+  if (!network || rows.some((r) => serviceNetwork(r.address) !== network))
+    throw new Error('嵌入服务解析到保留地址或混合网络，请核对服务地址。')
+  if (network === 'https' && u.protocol !== 'https:') throw new Error('远程嵌入服务请使用 HTTPS。')
+  return { ...(rows.find((r) => r.family === 4) || rows[0]), network }
 }
 
 /** 直接连接本次已检验的地址，保留原 Host 与 TLS 主机名；不使用系统代理、不跟随重定向。 */
-async function privateJson(url, payload, key, timeout = 30000) {
-  const target = await privateTarget(url)
+async function embeddingJson(url, payload, key, network) {
+  const target = await modelTarget(url)
+  if (target.network !== network) throw new Error('嵌入服务的网络位置已变化，请重新核对配置和索引绑定。')
   const bytes = Buffer.from(JSON.stringify(payload))
   if (bytes.length > 8 * 1024 * 1024) throw new Error('单次模型输入过大，请减小切片。')
   const tls = url.protocol === 'https:'
@@ -98,8 +112,8 @@ async function privateJson(url, payload, key, timeout = 30000) {
               code === 401 || code === 403
                 ? `模型服务拒绝鉴权（HTTP ${code}），请检查密钥与权限。`
                 : code >= 300 && code < 400
-                  ? '模型服务返回重定向，未转发。'
-                  : `模型服务返回 HTTP ${code}，请核对地址和模型名。`,
+                ? '模型服务返回重定向，未转发。'
+                : `模型服务返回 HTTP ${code}，请核对地址和模型名。`,
             ),
           )
           return
@@ -121,14 +135,14 @@ async function privateJson(url, payload, key, timeout = 30000) {
         })
       },
     )
-    const timer = setTimeout(() => req.destroy(new Error('模型服务连接或响应超时。')), timeout)
+    const timer = setTimeout(() => req.destroy(new Error('模型服务连接或响应超时。')), 30000)
     req.on('close', () => clearTimeout(timer))
     req.on('error', (err) =>
       reject(
         new Error(
           ['模型服务连接或响应超时。', '模型响应过大。'].includes(err.message)
             ? err.message
-            : '连接内网模型服务失败，请检查地址、端口或 TLS 证书。',
+            : '连接模型服务失败，请检查地址、端口或 TLS 证书。',
         ),
       ),
     )
@@ -138,7 +152,7 @@ async function privateJson(url, payload, key, timeout = 30000) {
 
 function profileId(p) {
   return createHash('sha256')
-    .update(JSON.stringify([p.baseUrl, p.model, p.revision, p.dimension]))
+    .update(JSON.stringify([p.baseUrl, p.model, p.revision, p.dimension, ...(p.network === 'https' ? ['https'] : [])]))
     .digest('hex')
 }
 function publicProfile(p) {
@@ -215,9 +229,9 @@ function createEmbeddingService({ directory, safeStorage }) {
     const s = await read()
     if (params?.mode === 'engine') s.selected = ENGINE_PROFILE
     else {
-      if (params?.mode !== 'custom') throw new Error('请选择引擎默认或内网自定义服务。')
+      if (params?.mode !== 'custom') throw new Error('请选择引擎默认或自定义嵌入服务。')
       const u = endpoint(params.baseUrl, 'embeddings')
-      await privateTarget(u)
+      const { network } = await modelTarget(u)
       if (
         typeof params.model !== 'string' ||
         !params.model.trim() ||
@@ -233,6 +247,7 @@ function createEmbeddingService({ directory, safeStorage }) {
         model: params.model.trim(),
         revision: params.revision?.trim() || '',
         dimension: params.dimension,
+        network,
       }
       const id = profileId(p)
       p.encryptedKey = protect(params.apiKey, s.profiles[id]?.encryptedKey)
@@ -246,9 +261,9 @@ function createEmbeddingService({ directory, safeStorage }) {
   async function openProvider(id) {
     const s = await read()
     id = id || s.selected
-    if (id === ENGINE_PROFILE) throw new Error('向量服务由引擎管理；工作台只支持独立测试自定义内网服务。')
+    if (id === ENGINE_PROFILE) throw new Error('向量服务由引擎管理；工作台只支持独立测试自定义嵌入服务。')
     const p = s.profiles[id]
-    if (!p || profileId(p) !== id) throw new Error('未找到与该库匹配的内网 Embedding 配置，请在模型与连接中设置。')
+    if (!p || profileId(p) !== id) throw new Error('未找到与该库匹配的 Embedding 配置，请在模型与连接中设置。')
     const url = endpoint(p.baseUrl, 'embeddings')
     const key = reveal(p)
     return {
@@ -261,7 +276,7 @@ function createEmbeddingService({ directory, safeStorage }) {
           input.some((t) => typeof t !== 'string' || !t.trim())
         )
           throw new Error('嵌入请求必须提供非空文本。')
-        const r = await privateJson(url, { model: p.model, input, encoding_format: 'float' }, key)
+        const r = await embeddingJson(url, { model: p.model, input, encoding_format: 'float' }, key, p.network || 'lan')
         if (r?.model && r.model !== p.model) throw new Error('服务返回的模型名与所选配置不一致。')
         if (!Array.isArray(r?.data) || r.data.length !== input.length)
           throw new Error('模型返回的向量数量与输入不一致。')
@@ -280,105 +295,10 @@ function createEmbeddingService({ directory, safeStorage }) {
       },
     }
   }
-  async function saveChat(params) {
-    const s = await read()
-    if (params?.useEngine === true) s.chatUseEngine = true
-    else {
-      const url = endpoint(params?.baseUrl, 'chat/completions')
-      await privateTarget(url)
-      if (typeof params.model !== 'string' || !params.model.trim() || params.model.length > 200)
-        throw new Error('请输入生成模型名称。')
-      const baseUrl = url.href.slice(0, -'/chat/completions'.length)
-      s.chat = {
-        baseUrl,
-        model: params.model.trim(),
-        encryptedKey: protect(params.apiKey, s.chat?.baseUrl === baseUrl ? s.chat.encryptedKey : ''),
-      }
-      delete s.chatUseEngine
-    }
-    await write(s)
-  }
-  async function chatProfile(state, client, call) {
-    if (state.chat && state.chatUseEngine !== true)
-      return { ...state.chat, source: 'workbench', key: reveal(state.chat) }
-    let cfg
-    try {
-      cfg = await call(client, 'GetAIGlobalConfig', {})
-    } catch {
-      return null
-    }
-    let providers
-    for (const m of [...(cfg.IntelligentModels || []), ...(cfg.LightweightModels || [])]) {
-      let p = m.Provider
-      if (!p?.BaseURL && !p?.Domain && !p?.Endpoint && m.ProviderId && m.ProviderId !== '0') {
-        try {
-          providers ||= (await call(client, 'ListAIProviders', {})).Providers || []
-          p = providers.find((x) => String(x.Id) === String(m.ProviderId))?.Config
-        } catch {
-          continue
-        }
-      }
-      if (!m.ModelName || !p || p.Disabled || p.Proxy) continue
-      let raw = (p.EnableEndpoint && p.Endpoint) || p.BaseURL || p.Domain
-      if (!raw) continue
-      if (!/^https?:\/\//i.test(raw)) raw = (p.NoHttps ? 'http://' : 'https://') + raw
-      try {
-        const url = endpoint(raw, 'chat/completions')
-        await privateTarget(url)
-        return {
-          source: 'engine',
-          baseUrl: url.href.slice(0, -'/chat/completions'.length),
-          model: m.ModelName,
-          key: p.APIKey || '',
-        }
-      } catch {
-        /* 非内网或无明确地址的服务不承载本批资料。 */
-      }
-    }
-    return null
-  }
-  async function getChatSettings(client, call) {
-    const state = await read()
-    const p = await chatProfile(state, client, call)
-    return {
-      source: p?.source || 'none',
-      baseUrl: p?.baseUrl || '',
-      model: p?.model || '',
-      hasKey: !!p?.key,
-      ...(state.chatUseEngine === true ? { useEngine: true } : {}),
-    }
-  }
-  async function openChat(client, call) {
-    const p = await chatProfile(await read(), client, call)
-    if (!p) throw new Error('未配置可用的内网生成模型。仍可查阅原文、执行工艺任务；完整语义萃取需配置生成模型。')
-    return {
-      model: p.model,
-      baseUrl: p.baseUrl,
-      chat: async (messages) => {
-        try {
-          const data = await privateJson(
-            endpoint(p.baseUrl, 'chat/completions'),
-            { model: p.model, messages, temperature: 0, stream: false },
-            p.key,
-            90000,
-          )
-          const answer = data?.choices?.[0]?.message?.content
-          if (typeof answer !== 'string' || !answer.trim() || answer.length > 131072)
-            throw new Error('生成服务未返回可用的文本。')
-          return answer.trim()
-        } catch (e) {
-          throw Object.assign(new Error(e.message), { jobCode: 'chat_unavailable' })
-        }
-      },
-    }
-  }
   return {
     getSettings,
     setSettings: (params) => save(() => update(params)),
     openProvider,
-    getChatSettings,
-    setChatSettings: (params) => save(() => saveChat(params)),
-    openChat,
     async probe() {
       const provider = await openProvider()
       const [v] = await provider.embed(['工控连接测试'])
@@ -386,4 +306,4 @@ function createEmbeddingService({ directory, safeStorage }) {
     },
   }
 }
-module.exports = { createEmbeddingService, endpoint, privateTarget, privateJson, ENGINE_PROFILE }
+module.exports = { createEmbeddingService, endpoint, modelTarget, ENGINE_PROFILE }

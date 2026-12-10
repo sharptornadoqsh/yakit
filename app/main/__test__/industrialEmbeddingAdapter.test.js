@@ -114,11 +114,11 @@ describe('工控模型适配边界', () => {
     expect(client.DebugPlugin.mock.calls[0][0].ExecParams.map((v) => v.Key)).toEqual(['port', 'ticket'])
     expect(provider.embed).toHaveBeenCalledTimes(vectors)
   })
-  it('原文不匹配或缺少内网聊天设置时不发起任何引擎写入', async () => {
+  it('原文不匹配或缺少 Memfit 生成模型时不发起任何引擎写入', async () => {
     const { input, client, provider } = setup(),
       params = { ...input, filePath: await fixture() }
     await expect(runIndustrialExtraction(client, params, { ...provider, chat: undefined })).rejects.toThrow(
-      '内网生成模型',
+      'Memfit 生成模型',
     )
     provider.chat.mockResolvedValue('{"entries":[{"title":"条款","quote":"补造的数值","entities":[],"relations":[]}]}')
     await expect(runIndustrialExtraction(client, params, provider)).rejects.toThrow('逐字核对')

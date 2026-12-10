@@ -382,6 +382,7 @@
 }
 .transcript {
   flex: 1;
+  width: 100%;
   overflow: auto;
   min-height: 120px;
   padding: 4px;
@@ -390,28 +391,16 @@
   align-items: stretch;
   gap: 12px;
 }
-.welcome {
-  margin: auto;
-  text-align: left;
-  max-width: 540px;
-  padding: 24px 12px;
+.sceneIntro {
+  text-align: center;
+  padding: 0 12px;
+  .actions {
+    justify-content: center;
+  }
 }
-.welcome h2 {
-  font-size: clamp(22px, 3vw, 34px);
-  margin: 7px 0;
-}
-.welcomeIcon {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border: 2px solid #78a993;
-  background: #dfefe5;
-  color: var(--accent);
-  border-radius: 12px;
-  font-size: 25px;
-  font-weight: 700;
-  margin-bottom: 18px;
+.composerHost textarea {
+  min-height: 84px;
+  resize: none;
 }
 .userBubble,
 .agentBubble {
@@ -457,15 +446,6 @@
 }
 .citation summary {
   font-size: 12px;
-}
-.composer {
-  position: relative;
-  background: white;
-  border: 1px solid #cadad1;
-  box-shadow: 0 3px 14px #183f2e0a;
-  border-radius: 13px;
-  padding: 11px;
-  margin-top: auto;
 }
 .tokens {
   display: flex;
@@ -553,6 +533,11 @@
   .body,
   .inspector {
     padding: 12px;
+  }
+}
+@media (min-width: 781px) {
+  .workspace[data-chat-wide] {
+    grid-template-columns: clamp(138px, 16vw, 210px) minmax(0, 1fr);
   }
 }
 .sheet {
@@ -690,15 +675,6 @@
 .agentBubble {
   background: #fff;
   border-color: #dce3ed;
-}
-.welcomeIcon {
-  background: #edf3ff;
-  color: #4476c9;
-  border-color: #a7c2f0;
-}
-.composer {
-  border-color: #d7dee8;
-  box-shadow: 0 3px 14px #2c4b740a;
 }
 .citation {
   border-color: #85a6d8;

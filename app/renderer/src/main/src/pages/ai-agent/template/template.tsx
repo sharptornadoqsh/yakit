@@ -1,6 +1,6 @@
 import type React from 'react'
 import { Fragment, forwardRef, memo, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import type { ReactNode, Ref, RefAttributes } from 'react'
+import type { ReactNode } from 'react'
 import { AIInputFooterRightEnum, AIInputInnerFeatureEnum, defaultFooterLeftTypes } from './type'
 import type {
   AIChatDraftMaterials,
@@ -8,9 +8,7 @@ import type {
   AIChatTextareaSubmit,
   AIResourceIds,
   FileToChatQuestionList,
-  QSInputTextareaProps,
 } from './type'
-import { Input } from 'antd'
 import { YakitButton } from '@/components/yakitUI/YakitButton/YakitButton'
 import { YakitPopover } from '@/components/yakitUI/YakitPopover/YakitPopover'
 import {
@@ -20,7 +18,6 @@ import {
   PlusSmOutlined,
 } from '@yakit-libs/yakit-ui-icons/outline'
 import { useCreation, useInViewport, useMemoizedFn, useUpdateEffect } from 'ahooks'
-import type { TextAreaRef } from 'antd/lib/input/TextArea'
 import classNames from 'classnames'
 import styles from './template.module.scss'
 import { AIMilkdownInput } from '../components/aiMilkdownInput/AIMilkdownInput'
@@ -49,7 +46,7 @@ import AIReviewRuleSelect from '@/pages/ai-re-act/aiReviewRuleSelect/AIReviewRul
 import { AIFocusMode } from '@/pages/ai-re-act/aiFocusMode/AIFocusMode'
 import isEqual from 'lodash/isEqual'
 import AIAddMaterialsPopover from './aiAddMaterialsPopover/AIAddMaterialsPopover'
-import InputSummaryRow from './InputSummaryRow/InputSummaryRow'
+import { AIChatInputFrame } from './AIChatInputFrame'
 import { ChatContentWidthContext } from '../aiAgentChat/AIAgentChatLayout/ChatContentWidthContext'
 import { useStrategySetupTags } from './StrategySetupTags'
 import type { AddMaterialsControls, MaterialShortcut } from './aiAddMaterialsPopover/type'
@@ -95,21 +92,7 @@ const getResourceIds = (references: AIResourceReferenceParams[]): AIResourceIds 
 }
 
 /** @name AI-Agent专用Textarea组件,行高为20px */
-export const QSInputTextarea: React.FC<QSInputTextareaProps & RefAttributes<TextAreaRef>> = memo(
-  forwardRef((props, ref: Ref<TextAreaRef>) => {
-    const { className, ...rest } = props
-
-    return (
-      <Input.TextArea
-        {...rest}
-        ref={ref}
-        className={classNames(styles['qs-input-textarea'], className)}
-        variant="borderless"
-        autoSize={true}
-      />
-    )
-  }),
-)
+export { QSInputTextarea } from './AIChatInputFrame'
 
 /**
  * @name chat-问题输入框(带提交按钮)
@@ -193,14 +176,18 @@ export const AIChatTextarea: React.FC<AIChatTextareaProps> = memo(
     useCurrentModelContextReset(inputVisible === true)
     const editorMilkdown = useRef<EditorMilkdownProps>()
 
-    useImperativeHandle(ref, () => {
-      return {
-        setMention: (v) => onSetMention(v),
-        setValue: (v) => onSetValue(v),
-        getValue: () => getMarkdownValue(),
-        editorMilkdown: editorMilkdown.current,
-      }
-    }, [])
+    useImperativeHandle(
+      ref,
+      () => {
+        return {
+          setMention: (v) => onSetMention(v),
+          setValue: (v) => onSetValue(v),
+          getValue: () => getMarkdownValue(),
+          editorMilkdown: editorMilkdown.current,
+        }
+      },
+      [],
+    )
     // #region question-相关逻辑
     useEffect(() => {
       if (inViewport) {
@@ -774,38 +761,40 @@ export const AIChatTextarea: React.FC<AIChatTextareaProps> = memo(
         >
           {(materialControls) => (
             <div ref={materialControls.inputLayoutRef} className={styles['input-with-summary']}>
-              <InputSummaryRow>
-                {showSideAdd && renderAddMaterialsButton(materialControls, true)}
-                {materialControls.summary}
-                {strategyTags}
-              </InputSummaryRow>
-              <div
-                className={styles['textarea-wrapper']}
-                onClick={handleSetTextareaFocus}
-                onKeyDown={handleTextareaKeyDown}
-              >
-                <AIMilkdownInput
-                  ref={aiMilkdownInputRef}
-                  classNameWrapper={milkdownClassName}
-                  defaultValue={defaultValue}
-                  onUpdateEditor={onUpdateEditor}
-                  onUpdateContent={onUpdateContent}
-                  onMemfitExtra={onMemfitExtra}
-                  filterMode={filterMentionType}
-                  materials={[...selectedMaterials, ...visibleInlineMaterials]}
-                  focusMode={focusMode}
-                  chatDataStoreKey={chatDataStoreKey}
-                />
-                <div className={styles['footer']} data-ai-input-footer>
-                  <div className={styles['footer-left']} ref={footerLeftRef}>
-                    {inputFooterLeft ?? renderFooterLeftTypes(materialControls)}
-                  </div>
-
-                  <div className={styles['footer-right']}>
-                    <div className={styles['footer-status-items']}>
-                      {renderFooterRightTypes()}
-                      {inputFooterRight}
-                    </div>
+              <AIChatInputFrame
+                footerRef={footerLeftRef}
+                onEditorClick={handleSetTextareaFocus}
+                onEditorKeyDown={handleTextareaKeyDown}
+                summary={
+                  <>
+                    {showSideAdd && renderAddMaterialsButton(materialControls, true)}
+                    {materialControls.summary}
+                    {strategyTags}
+                  </>
+                }
+                editor={
+                  <AIMilkdownInput
+                    ref={aiMilkdownInputRef}
+                    classNameWrapper={milkdownClassName}
+                    defaultValue={defaultValue}
+                    onUpdateEditor={onUpdateEditor}
+                    onUpdateContent={onUpdateContent}
+                    onMemfitExtra={onMemfitExtra}
+                    filterMode={filterMentionType}
+                    materials={[...selectedMaterials, ...visibleInlineMaterials]}
+                    focusMode={focusMode}
+                    chatDataStoreKey={chatDataStoreKey}
+                  />
+                }
+                controls={inputFooterLeft ?? renderFooterLeftTypes(materialControls)}
+                status={
+                  <>
+                    {renderFooterRightTypes()}
+                    {inputFooterRight}
+                  </>
+                }
+                actions={
+                  <>
                     <YakitButton
                       type={running ? 'outline2' : undefined}
                       className={styles[running ? 'queue-send-btn' : 'round-btn']}
@@ -841,9 +830,9 @@ export const AIChatTextarea: React.FC<AIChatTextareaProps> = memo(
                         style={{ width: 24, height: 24 }}
                       />
                     )}
-                  </div>
-                </div>
-              </div>
+                  </>
+                }
+              />
             </div>
           )}
         </AIAddMaterialsPopover>

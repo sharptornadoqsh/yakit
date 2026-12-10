@@ -129,7 +129,7 @@ async function askKnowledge({ ids, question, useModel = false }, ports) {
       notice: note,
     }
   } catch {
-    return fallback('内网聊天模型未配置或未成功回答；本次仅显示实际来源。')
+    return fallback('Memfit 模型未配置或未成功回答；本次仅显示实际来源。')
   }
 }
 module.exports = { askKnowledge }

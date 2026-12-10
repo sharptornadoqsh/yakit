@@ -81,6 +81,14 @@ export default defineConfig(({ mode, command }) =>
       main: path.resolve(rootDir, 'index.html'),
       aux: path.resolve(rootDir, 'yakit-aux.html'),
     },
+    aliasExtra: industrial
+      ? [
+          {
+            find: '@/components/configNetwork/modelDesktopExtras',
+            replacement: path.resolve(rootDir, 'src/pages/IndustrialWorkbench/nativeModels/ModelResponsePreview.tsx'),
+          },
+        ]
+      : [],
     publicDir: industrial ? false : 'public',
     base: './',
     define: { __YAKIT_LINK_ENTRY__: 'false' },

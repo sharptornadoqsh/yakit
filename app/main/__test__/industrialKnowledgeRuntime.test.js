@@ -29,6 +29,7 @@ function fixture() {
     }
   }
   const client = {
+    GetAIGlobalConfig: unary(() => ({ IntelligentModels: [{ ModelName: '生成模型', Provider: { Type: 'openai' } }] })),
     getChannel: () => ({ getTarget: () => '127.0.0.1:4222' }),
     GetKnowledgeBase: unary(() => ({ KnowledgeBases: kb ? [kb] : [], Total: kb ? 1 : 0 })),
     CreateKnowledgeBaseV2: unary((p) => {
@@ -57,8 +58,6 @@ function fixture() {
       expect(pid).toBe(profileId)
       return { model: '模型一', dimension: 2, revision: 'V1', embed: async () => [[1, 2]] }
     },
-    getChatSettings: async () => ({ baseUrl: 'http://127.0.0.1/v1', model: '生成模型' }),
-    openChat: async () => ({ model: '生成模型', chat: async () => '文本' }),
   }
   let failAt = 1
   const adapter = {

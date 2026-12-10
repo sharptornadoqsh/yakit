@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { runInNewContext } from 'node:vm'
-import { createEmbeddingService, endpoint, privateTarget } from '../handlers/industrialEmbedding'
+import { createEmbeddingService, endpoint, modelTarget } from '../handlers/industrialEmbedding'
 
 let dir, server, model, url, serve, calls
 const safeStorage = {
@@ -49,7 +49,7 @@ afterEach(async () => {
 })
 
 describe('工控内网模型配置', () => {
-  it('引擎未连接也能读写、重开并实测两套独立配置，未配置服务不发送请求', async () => {
+  it('引擎断开时仍可读写和测试嵌入，不再注册工控私有聊天配置', async () => {
     const win = { webContents: { mainFrame: {} } },
       handlers = new Map(),
       event = { sender: win.webContents, senderFrame: win.webContents.mainFrame }
@@ -68,38 +68,15 @@ describe('工控内网模型配置', () => {
     module.exports(win, getClient)
     const invoke = (name, input) => handlers.get('industrial-model-' + name)(event, input)
     expect((await invoke('embedding-get')).mode).toBe('unconfigured')
-    const initial = await invoke('chat-get')
-    expect(initial.source).toBe('none')
-    expect(initial.useEngine).not.toBe(true)
-    expect(getClient).toHaveBeenCalledTimes(1)
-    getClient.mockClear()
     await invoke('embedding-set', options())
-    await invoke('chat-set', { model: 'chat-only', baseUrl: url })
     module.exports(win, getClient)
     expect((await invoke('embedding-get')).model).toBe('fixture')
-    expect(await invoke('chat-get')).toMatchObject({ source: 'workbench', model: 'chat-only' })
-    expect(calls).toHaveLength(0)
     expect(await invoke('embedding-test')).toEqual({ model: 'fixture', dimension: 2 })
-    serve = (_body, res) => res.end(JSON.stringify({ choices: [{ message: { content: '就绪' } }] }))
-    expect(await invoke('chat-test')).toEqual({ model: 'chat-only' })
-    expect(calls.map(([route, body]) => [route, body.model])).toEqual([
-      ['/v1/embeddings', 'fixture'],
-      ['/v1/chat/completions', 'chat-only'],
-    ])
     expect(getClient).not.toHaveBeenCalled()
-    expect(() => handlers.get('industrial-model-chat-get')({ ...event, senderFrame: {} })).toThrow('工控主窗口')
+    expect(handlers.has('industrial-model-chat-set')).toBe(false)
+    expect(handlers.has('industrial-model-open')).toBe(true)
+    expect(() => handlers.get('industrial-model-open')({ ...event, senderFrame: {} })).toThrow('工控主窗口')
     expect(() => handlers.get('industrial-knowledge-list')(event)).toThrow('Engine disconnected')
-    expect(await invoke('chat-set', { useEngine: true })).toMatchObject({ source: 'none', useEngine: true })
-    module.exports(win, getClient)
-    expect(await invoke('chat-get')).toMatchObject({ source: 'none', useEngine: true, model: '', hasKey: false })
-    await expect(invoke('chat-test')).rejects.toThrow('未配置')
-    expect(calls).toHaveLength(2)
-    expect((await invoke('embedding-get')).model).toBe('fixture')
-    await invoke('chat-set', { baseUrl: url, model: 'chat-again' })
-    module.exports(win, getClient)
-    const restored = await invoke('chat-get')
-    expect(restored).toMatchObject({ source: 'workbench', model: 'chat-again' })
-    expect(restored.useEngine).not.toBe(true)
   })
   it('引擎管理的向量配置不冒充已独立测试的内网配置', async () => {
     await model.setSettings({ mode: 'engine' })
@@ -136,13 +113,18 @@ describe('工控内网模型配置', () => {
     await model.setSettings(options({ apiKey: null }))
     expect((await model.getSettings()).hasKey).toBe(false)
   })
-  it('拒绝公有地址、混合 DNS 及重定向，错误体不进入用户日志', async () => {
-    await expect(model.setSettings(options({ baseUrl: 'https://8.8.8.8/v1' }))).rejects.toThrow('内网')
+  it('统一地址入口保留 TLS、混合 DNS 与重定向检查', async () => {
+    await expect(model.setSettings(options({ baseUrl: 'https://8.8.8.8/v1' }))).resolves.toMatchObject({
+      mode: 'custom',
+    })
+    await expect(model.setSettings(options({ baseUrl: 'http://8.8.8.8/v1' }))).rejects.toThrow('HTTPS')
+    await expect(model.setSettings(options({ baseUrl: 'http://169.254.169.254/v1' }))).rejects.toThrow('保留')
+    expect(calls).toHaveLength(0)
     const resolve = vi.fn(async () => [
       { address: '127.0.0.1', family: 4 },
       { address: '1.1.1.1', family: 4 },
     ])
-    await expect(privateTarget(endpoint('http://sample.internal/v1', 'embeddings'), resolve)).rejects.toThrow('内网')
+    await expect(modelTarget(endpoint('http://sample.internal/v1', 'embeddings'), resolve)).rejects.toThrow('混合')
     await model.setSettings(options())
     serve = (_b, r) => {
       r.writeHead(302, { Location: 'https://example.org/test' })
@@ -182,14 +164,7 @@ describe('工控内网模型配置', () => {
     const none = createEmbeddingService({ directory: dir, safeStorage: { isEncryptionAvailable: () => false } })
     await expect(none.setSettings(options({ apiKey: 'not-stored' }))).rejects.toThrow('密钥')
     await model.setSettings(options({ apiKey: 'embed-only' }))
-    const rpc = vi.fn(async () => ({
-      IntelligentModels: [{ ModelName: 'public', Provider: { BaseURL: 'https://8.8.8.8/v1' } }],
-    }))
-    expect((await model.getChatSettings({}, rpc)).source).toBe('none')
-    await model.setChatSettings({ baseUrl: url, model: '工控生成' })
-    serve = (_b, r) => r.end(JSON.stringify({ choices: [{ message: { content: '测试回答' } }] }))
-    expect(await (await model.openChat({}, rpc)).chat([{ role: 'user', content: '测试' }])).toBe('测试回答')
-    expect(calls.at(-1)[0]).toBe('/v1/chat/completions')
-    expect(calls.at(-1)[2]).toBeUndefined()
+    expect(model.openChat).toBeUndefined()
+    expect(calls).toHaveLength(0)
   })
 })

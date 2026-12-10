@@ -44,7 +44,7 @@ import {
 } from '@yakit-libs/yakit-ui-icons/outline'
 import { HorizontalScrollCard } from '@/pages/plugins/operator/horizontalScrollCard/HorizontalScrollCard'
 import type { HoldGRPCStreamProps } from '@/hook/useHoldGRPCStream/useHoldGRPCStreamType'
-import { NewHTTPPacketEditor } from '@/utils/editors'
+import { NewHTTPPacketEditor } from '@/components/configNetwork/modelDesktopExtras'
 import type { RenderTypeOptionVal } from '@/utils/editors'
 import { useI18nNamespaces } from '@/i18n/useI18nNamespaces'
 import { YakitRadioButtons } from '@/components/yakitUI/YakitRadioButtons/YakitRadioButtons'

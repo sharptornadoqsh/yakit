@@ -1,3 +1,4 @@
+import { AIChatWindowFrame } from './AIChatWindowFrame'
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { AIChatWelcomeProps } from './type'
 import styles from './AIChatWelcome.module.scss'
@@ -5,10 +6,8 @@ import { AIChatTextarea } from '../template/template'
 import type { AIChatTextareaRefProps } from '../template/type'
 
 import { useI18nNamespaces } from '@/i18n/useI18nNamespaces'
-import classNames from 'classnames'
 import { AIWelcomeAsciiRipple } from './AIWelcomeAsciiRipple'
 import { useWelcomeAnimationDisabled } from '../store/welcomeAnimationStore'
-import { Flex } from 'antd'
 import { useMemoizedFn } from 'ahooks'
 import WelcomeRecentSessions, { type WelcomeRecentSessionsDensity } from './WelcomeRecentSessions/WelcomeRecentSessions'
 import WelcomeTipsCards from './WelcomeTipsCards/WelcomeTipsCards'
@@ -48,14 +47,18 @@ const AIChatWelcome: React.FC<AIChatWelcomeProps> = React.memo(
       getValue: () => {},
     })
 
-    useImperativeHandle(ref, () => {
-      return {
-        setMention: (value) => aiChatTextareaRef.current?.setMention(value),
-        setValue: (value) => aiChatTextareaRef.current?.setValue(value),
-        getValue: () => aiChatTextareaRef.current?.getValue(),
-        handleStart: () => {},
-      }
-    }, [])
+    useImperativeHandle(
+      ref,
+      () => {
+        return {
+          setMention: (value) => aiChatTextareaRef.current?.setMention(value),
+          setValue: (value) => aiChatTextareaRef.current?.setValue(value),
+          getValue: () => aiChatTextareaRef.current?.getValue(),
+          handleStart: () => {},
+        }
+      },
+      [],
+    )
 
     const welcomeRef = useRef<HTMLDivElement>(null)
     const animationDisabled = useWelcomeAnimationDisabled()
@@ -100,82 +103,74 @@ const AIChatWelcome: React.FC<AIChatWelcomeProps> = React.memo(
     }, [])
 
     return (
-      <div className={styles['ai-chat-welcome-wrapper']} ref={welcomeRef}>
-        <AIWelcomeAsciiRipple targetRef={welcomeRef} />
-        <div className={styles['welcome-scroll']}>
-          <div
-            className={classNames(styles['input-wrapper'], {
-              [styles['input-wrapper-compact']]: layout.compact,
-            })}
-          >
-            <Flex className={styles['input-heard']} align="center" vertical gap={16}>
-              <div className={styles['title']}>
-                {!isEmptyStats && (
-                  <YakitDropdownMenu
-                    dropdown={{ open: guideMenuOpen, onOpenChange: setGuideMenuOpen, trigger: ['click'] }}
-                    menu={{
-                      data: GUIDE_SCENES.map((item) => ({ label: t(item.labelKey), key: item.key })),
-                      onClick: handleGuideMenuClick,
-                    }}
-                  >
-                    <YakitButton type="outline2" radius={50} size="middle" icon={<BookOpenOutlined />}>
-                      {t('AIChatWelcome.guideMenu')}
-                    </YakitButton>
-                  </YakitDropdownMenu>
-                )}
-                <div>
-                  {animationDisabled
-                    ? WELCOME_TITLE
-                    : WELCOME_TITLE.split('').map((ch, index) => (
-                        <span
-                          key={`${ch}-${index}`}
-                          className={styles['title-char']}
-                          style={{ animationDelay: `${index * 36}ms` }}
-                        >
-                          {ch === ' ' ? '\u00A0' : ch}
-                        </span>
-                      ))}
-                </div>
-              </div>
-              <Flex vertical gap={12} className={styles['welcome-tips-block']}>
-                {!isEmptyStats && <div className={styles['subtitle']}>{t('AIChatWelcome.WelcomeHomeSubTitle')}</div>}
-                <WelcomeTipsCards
-                  compact={layout.compact}
-                  onEmptyChange={handleEmptyStatsChange}
-                  added={added}
-                  scene={
-                    <WelcomeSceneCards
-                      openId={guideSceneId}
-                      onOpenIdChange={setGuideSceneId}
-                      modalOnly={!isEmptyStats}
-                    />
-                  }
-                />
-                {!isEmptyStats && <WelcomeRecentSessions density={layout.sessionDensity} />}
-              </Flex>
-            </Flex>
-            <div className={styles['input-body-wrapper']}>
-              <div className={styles['input-panel']} data-ai-ripple-disabled>
-                <AIChatTextarea
-                  ref={aiChatTextareaRef}
-                  onSubmitWithDraft={onTriageSubmit}
-                  initialDraft={props.initialDraft}
-                  showScenarioCapabilities
-                  filterMentionType={['recent']}
-                  selectedHttpFlowIds={props.selectedHttpFlowIds}
-                  selectedRiskIds={props.selectedRiskIds}
-                  onHttpFlowRemove={props.onHttpFlowRemove}
-                  onClearSelectedResources={props.onClearSelectedResources}
-                  onWorkspaceAddedChange={handleWorkspaceAddedChange}
-                  chatDataStoreKey="aiChatDataStore"
-                  className={styles['ai-text-wrapper']}
-                  milkdownClassName={styles['milkdown-input']}
-                />
-              </div>
+      <AIChatWindowFrame
+        ref={welcomeRef}
+        compact={layout.compact}
+        backdrop={<AIWelcomeAsciiRipple targetRef={welcomeRef} />}
+        title={
+          <>
+            {' '}
+            {!isEmptyStats && (
+              <YakitDropdownMenu
+                dropdown={{ open: guideMenuOpen, onOpenChange: setGuideMenuOpen, trigger: ['click'] }}
+                menu={{
+                  data: GUIDE_SCENES.map((item) => ({ label: t(item.labelKey), key: item.key })),
+                  onClick: handleGuideMenuClick,
+                }}
+              >
+                <YakitButton type="outline2" radius={50} size="middle" icon={<BookOpenOutlined />}>
+                  {t('AIChatWelcome.guideMenu')}
+                </YakitButton>
+              </YakitDropdownMenu>
+            )}
+            <div>
+              {animationDisabled
+                ? WELCOME_TITLE
+                : WELCOME_TITLE.split('').map((ch, index) => (
+                    <span
+                      key={`${ch}-${index}`}
+                      className={styles['title-char']}
+                      style={{ animationDelay: `${index * 36}ms` }}
+                    >
+                      {ch === ' ' ? '\u00A0' : ch}
+                    </span>
+                  ))}
             </div>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+        suggestions={
+          <>
+            {' '}
+            {!isEmptyStats && <div className={styles['subtitle']}>{t('AIChatWelcome.WelcomeHomeSubTitle')}</div>}
+            <WelcomeTipsCards
+              compact={layout.compact}
+              onEmptyChange={handleEmptyStatsChange}
+              added={added}
+              scene={
+                <WelcomeSceneCards openId={guideSceneId} onOpenIdChange={setGuideSceneId} modalOnly={!isEmptyStats} />
+              }
+            />
+            {!isEmptyStats && <WelcomeRecentSessions density={layout.sessionDensity} />}
+          </>
+        }
+        composer={
+          <AIChatTextarea
+            ref={aiChatTextareaRef}
+            onSubmitWithDraft={onTriageSubmit}
+            initialDraft={props.initialDraft}
+            showScenarioCapabilities
+            filterMentionType={['recent']}
+            selectedHttpFlowIds={props.selectedHttpFlowIds}
+            selectedRiskIds={props.selectedRiskIds}
+            onHttpFlowRemove={props.onHttpFlowRemove}
+            onClearSelectedResources={props.onClearSelectedResources}
+            onWorkspaceAddedChange={handleWorkspaceAddedChange}
+            chatDataStoreKey="aiChatDataStore"
+            className={styles['ai-text-wrapper']}
+            milkdownClassName={styles['milkdown-input']}
+          />
+        }
+      />
     )
   }),
 )
