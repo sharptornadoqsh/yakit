@@ -1,20 +1,11 @@
 const { preloadPath } = require('../runtimePaths')
-const methods = new Set([
-  'GetAIGlobalConfig',
-  'SetAIGlobalConfig',
-  'GetAIThirdPartyAppConfigTemplate',
-  'QueryAIProvider',
-  'ListAiModel',
-  'AIConfigHealthCheck',
-  'ProbeReasoningEffort',
-  'ProbeModelVision',
-])
+const { modelSettingMethods, requestNativeModel } = require('./nativeModelSettingsRpc')
 const isScript = (cfg) =>
   String(cfg?.Type || cfg?.type || '')
     .trim()
     .toLowerCase() === 'yak-script'
-async function invokeModel(rpc, client, method, params = {}) {
-  if (!methods.has(method)) throw new Error('该操作不属于模型设置。')
+async function invokeModel(client, method, params = {}) {
+  if (!modelSettingMethods.includes(method)) throw new Error('该操作不属于模型设置。')
   const config = method === 'ListAiModel' ? JSON.parse(params.Config || '{}') : params.Config
   if (
     isScript(config) ||
@@ -25,17 +16,12 @@ async function invokeModel(rpc, client, method, params = {}) {
   ) {
     throw new Error('工控场景只使用推理服务，不执行脚本模型。')
   }
-  const result = await rpc(
-    client,
-    method,
-    params,
-    ['AIConfigHealthCheck', 'ProbeReasoningEffort', 'ProbeModelVision'].includes(method) ? 120_000 : 30_000,
-  )
+  const result = await requestNativeModel(client, method, params)
   if (method === 'GetAIThirdPartyAppConfigTemplate')
     return { ...result, Templates: (result.Templates || []).filter((t) => !isScript(t) && !isScript({ Type: t.Name })) }
   return result
 }
-function registerModelWindow(win, { ipcMain, BrowserWindow }, getClient, rpc, assertTrustedAppSender) {
+function registerModelWindow(win, { ipcMain, BrowserWindow }, getClient, assertTrustedAppSender) {
   let panel
   let loading
   let location
@@ -49,7 +35,7 @@ function registerModelWindow(win, { ipcMain, BrowserWindow }, getClient, rpc, as
       event.senderFrame.url !== location
     )
       throw new Error('仅原生模型设置窗口可以操作模型。')
-    return invokeModel(rpc, getClient(), method, params)
+    return invokeModel(getClient(), method, params)
   })
   return async () => {
     if (panel && !panel.isDestroyed()) {

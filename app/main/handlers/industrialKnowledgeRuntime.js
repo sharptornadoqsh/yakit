@@ -125,7 +125,7 @@ function createKnowledgeRuntime({ directory, safeStorage, resolveProxy, onProgre
           if (group.providerFingerprint !== ENGINE_PROFILE) {
             provider = await models.openProvider(group.providerFingerprint)
             await provider.embed(['工控连接测试'])
-            const chat = await openNativeChat(client, rpc)
+            const chat = await openNativeChat(client)
             generation = chat.fingerprint
             provider = { ...provider, chat: chat.chat, chatModel: chat.model }
           }
@@ -331,7 +331,7 @@ function createKnowledgeRuntime({ directory, safeStorage, resolveProxy, onProgre
             provider,
           )
         },
-        chat: () => openNativeChat(client, rpc),
+        chat: () => openNativeChat(client),
       })
     },
   }

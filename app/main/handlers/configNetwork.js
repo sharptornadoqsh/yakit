@@ -1,4 +1,5 @@
 const { ipcMain } = require('electron')
+const { modelSettingMethods, requestNativeModel } = require('./nativeModelSettingsRpc')
 
 module.exports = (win, getClient) => {
   // asyncGetGlobalNetworkConfig wrapper
@@ -96,77 +97,9 @@ module.exports = (win, getClient) => {
     return await asyncCheckHahValidAiConfig()
   })
 
-  const asyncListAiModel = (params) => {
-    return new Promise((resolve, reject) => {
-      getClient().ListAiModel(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
+  for (const method of modelSettingMethods) {
+    ipcMain.handle(method, (_event, params) => requestNativeModel(getClient(), method, params))
   }
-  ipcMain.handle('ListAiModel', async (e, params) => {
-    return await asyncListAiModel(params)
-  })
-
-  const asyncGetAIGlobalConfig = (params) => {
-    return new Promise((resolve, reject) => {
-      getClient().GetAIGlobalConfig(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
-  }
-  ipcMain.handle('GetAIGlobalConfig', async (e, params) => {
-    return await asyncGetAIGlobalConfig(params)
-  })
-
-  const asyncSetAIGlobalConfig = (params) => {
-    return new Promise((resolve, reject) => {
-      getClient().SetAIGlobalConfig(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
-  }
-  ipcMain.handle('SetAIGlobalConfig', async (e, params) => {
-    return await asyncSetAIGlobalConfig(params)
-  })
-
-  const asyncProbeReasoningEffort = (params) => {
-    return new Promise((resolve, reject) => {
-      getClient().ProbeReasoningEffort(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
-  }
-  ipcMain.handle('ProbeReasoningEffort', async (e, params) => {
-    return await asyncProbeReasoningEffort(params)
-  })
-
-  ipcMain.handle('ProbeModelVision', (_event, params) => {
-    return new Promise((resolve, reject) => {
-      getClient().ProbeModelVision(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
-  })
 
   const asyncUpdateApiKey = (params) => {
     return new Promise((resolve, reject) => {
@@ -198,36 +131,6 @@ module.exports = (win, getClient) => {
     return await asyncListAIProviders(params)
   })
 
-  const asyncAIConfigHealthCheck = (params) => {
-    return new Promise((resolve, reject) => {
-      getClient().AIConfigHealthCheck(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
-  }
-  ipcMain.handle('AIConfigHealthCheck', async (e, params) => {
-    return await asyncAIConfigHealthCheck(params)
-  })
-
-  const asyncQueryAIProvider = (params) => {
-    return new Promise((resolve, reject) => {
-      getClient().QueryAIProvider(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
-  }
-  ipcMain.handle('QueryAIProvider', async (e, params) => {
-    return await asyncQueryAIProvider(params)
-  })
-
   const asyncUpsertAIProvider = (params) => {
     return new Promise((resolve, reject) => {
       getClient().UpsertAIProvider(params, (err, data) => {
@@ -256,21 +159,6 @@ module.exports = (win, getClient) => {
   }
   ipcMain.handle('DeleteAIProvider', async (e, params) => {
     return await asyncDeleteAIProvider(params)
-  })
-
-  const asyncGetAIThirdPartyAppConfigTemplate = (params) => {
-    return new Promise((resolve, reject) => {
-      getClient().GetAIThirdPartyAppConfigTemplate(params, (err, data) => {
-        if (err) {
-          reject(err)
-          return
-        }
-        resolve(data)
-      })
-    })
-  }
-  ipcMain.handle('GetAIThirdPartyAppConfigTemplate', async (e, params) => {
-    return await asyncGetAIThirdPartyAppConfigTemplate(params)
   })
 
   // 查询自定义代码片段

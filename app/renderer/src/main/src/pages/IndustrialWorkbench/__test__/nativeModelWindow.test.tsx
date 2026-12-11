@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { mountModelSettings } from '../nativeModels/bootstrap'
 
-// 对齐工控入口的只读回包组件；页面、国际化、表单、通知、弹窗和保存 hook 均使用原版。
+// 单测国际化替身返回翻译键；表单、通知、弹窗和保存均使用原版组件。
 vi.mock('@/components/configNetwork/modelDesktopExtras', () => import('../nativeModels/ModelResponsePreview'))
 vi.mock('@/services/electronBridge', async () => vi.importActual('../../../services/electronBridge'))
 
@@ -65,8 +65,8 @@ it('原生设置加载引擎主模型，打开同一套第三方应用表单，�
     })
     expect(await screen.findByText('workshop-primary', {}, { timeout: 8000 })).toBeTruthy()
     expect(invoke).toHaveBeenCalledWith('GetAIGlobalConfig')
-    fireEvent.click(screen.getByRole('button', { name: /添\s*加/ }))
-    expect(await screen.findByText('添加第三方应用', {}, { timeout: 8000 })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'YakitButton.add' }))
+    expect(await screen.findByText('AIModelList.addThirdPartyApp', {}, { timeout: 8000 })).toBeTruthy()
     await waitFor(() => expect(invoke.mock.calls.some(([m]) => m === 'GetAIThirdPartyAppConfigTemplate')).toBe(true))
     const field = (id: string) => document.querySelector<HTMLElement>('.ant-modal #' + id)!
     const input = (id: string, value: string) => fireEvent.change(field(id), { target: { value } })
@@ -74,8 +74,8 @@ it('原生设置加载引擎主模型，打开同一套第三方应用表单，�
     input('api_key', 'fixture-not-a-credential')
     input('model', 'industrial-ui-test')
     fireEvent.click(field('enable_endpoint'))
-    input('endpoint', 'https://api.siliconflow.cn/v1')
-    fireEvent.click(screen.getByRole('button', { name: '测试并添加' }))
+    input('endpoint', 'https://service.example/v1/chat/completions')
+    fireEvent.click(screen.getByRole('button', { name: 'AIModelList.testAndAddBtn' }))
     await waitFor(
       () =>
         expect(invoke).toHaveBeenCalledWith(
@@ -86,7 +86,7 @@ it('原生设置加载引擎主模型，打开同一套第三方应用表单，�
                 ModelName: 'industrial-ui-test',
                 Provider: expect.objectContaining({
                   Type: 'openai',
-                  Endpoint: 'https://api.siliconflow.cn/v1',
+                  Endpoint: 'https://service.example/v1/chat/completions',
                   EnableEndpoint: true,
                 }),
               }),
@@ -100,7 +100,7 @@ it('原生设置加载引擎主模型，打开同一套第三方应用表单，�
       expect.objectContaining({
         Config: expect.objectContaining({
           ExtraParams: expect.arrayContaining([{ Key: 'model', Value: 'industrial-ui-test' }]),
-          Endpoint: 'https://api.siliconflow.cn/v1',
+          Endpoint: 'https://service.example/v1/chat/completions',
         }),
       }),
     )

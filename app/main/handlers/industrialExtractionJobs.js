@@ -13,6 +13,8 @@ const hookMessages = {
   embedding_dimension: '向量维度与目标知识库不一致，请核对模型或重建兼容的库。',
   embedding_unavailable: '向量模型服务不可用，请检查服务状态。',
   chat_unavailable: '对话模型服务不可用，文档内容萃取未能完成。',
+  chat_timeout: '对话模型请求超时，文档内容萃取未完成。请在原生模型设置中测试当前主模型后重试。',
+  chat_auth: '对话模型服务返回鉴权或访问权限错误，请核对原生聊天模型的凭据和权限。',
   engine_version: '工控索引适配当前支持 Yak 1.4.9-beta10；请核对引擎版本，未切换向量服务。',
   source_format: '资料无法读取或没有完整可核对的正文，请核对格式、加密状态和原图质量。',
   generation_output: '生成模型未返回可逐字核对的原文或实体，请检查生成模型与输入资料。',

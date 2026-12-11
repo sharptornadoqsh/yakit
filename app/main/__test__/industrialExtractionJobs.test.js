@@ -48,6 +48,8 @@ describe('工业萃取持久作业账本', () => {
     ['embedding_dimension', '维度'],
     ['embedding_unavailable', '向量模型服务不可用'],
     ['chat_unavailable', '对话模型服务不可用'],
+    ['chat_timeout', '对话模型请求超时'],
+    ['chat_auth', '对话模型服务返回鉴权或访问权限错误'],
     ['name_conflict', '名称与已有库冲突'],
     ['engine_connection', '知识引擎连接'],
   ])('认领阶段的固定错误 %s 持久化为中文原因，异常正文不落盘', async (code, label) => {

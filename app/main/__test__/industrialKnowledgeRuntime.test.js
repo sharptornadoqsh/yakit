@@ -21,7 +21,8 @@ function fixture() {
   const id = '4',
     profileId = 'a'.repeat(64)
   let kb
-  const unary = (fn) => (p, _, cb) => {
+  const unary = (fn) => (p, ...args) => {
+    const cb = args.at(-1)
     try {
       cb(null, fn(p))
     } catch (e) {

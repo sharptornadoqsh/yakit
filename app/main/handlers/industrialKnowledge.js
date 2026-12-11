@@ -328,13 +328,12 @@ function register(win, getClient) {
     win,
     require('electron'),
     getClient,
-    rpc,
     assertTrustedAppSender,
   )
   handleLocal('industrial-model-open', openModels)
   handle(
     'industrial-model-active-name',
-    async (_event, client) => (await require('./industrialNativeChat').openNativeChat(client, rpc)).model,
+    async (_event, client) => (await require('./industrialNativeChat').openNativeChat(client)).model,
   )
   handle('industrial-knowledge-list', (_, client) => listLibraries(client))
   handleLocal('industrial-model-embedding-get', () => runtime.models.getSettings())
