@@ -6,6 +6,8 @@ const YAKIT_UI_ICONS_OLDICON_ENTRY_RE =
   /[\\/]node_modules[\\/]@yakit-libs[\\/]yakit-ui-icons[\\/]dist[\\/]oldicon[\\/]index\.js$/
 const YAKIT_UI_ICONS_OLDICON_BUNDLE_MODULE_RE =
   /[\\/]node_modules[\\/]@yakit-libs[\\/]yakit-ui-icons[\\/]dist[\\/](?:browser[\\/])?oldicon[\\/]index\.js$/
+const PUBLIC_OUTPUT_MODULE_RE =
+  /\/node_modules\/@yakit-libs\/yakit-ui-icons\/dist\/(?:browser\/)?(outline|solid|colorful|oldicon)\/(?:index|icons\/[^/]+)\.js$/
 const YAKIT_UI_ICONS_OLDICON_FACTORY_MODULE_RE =
   /[\\/]node_modules[\\/]@yakit-libs[\\/]yakit-ui-icons[\\/]dist[\\/]oldicon[\\/]icons[\\/][^\\/]+\.js$/
 const CREATE_ICON_MODULE_RE = /^(?:\.\.?[\\/])+createIcon-[^"']+\.js$/
@@ -343,13 +345,19 @@ export function collectYakitUiIconImports(
   return importsOldIcon
 }
 
-export function yakitUiIconsPurePlugin() {
-  const importedNames: Record<IconFamily, Set<string>> = {
+function familyNames(): Record<IconFamily, Set<string>> {
+  return {
     outline: new Set(),
     solid: new Set(),
     colorful: new Set(),
     oldicon: new Set(),
   }
+}
+
+export function yakitUiIconsPurePlugin(strictImportRoot?: string) {
+  const ownerPrefix = strictImportRoot && strictImportRoot.replaceAll('\\', '/').replace(/\/+$/, '') + '/'
+  const requiredImports = familyNames()
+  const sharedImports = familyNames()
   const factoryModules = new Map<string, FactoryModule>()
   const familyEntries = new Map<IconFamily, FamilyEntry>()
   const oldIconImporters = new Set<string>()
@@ -403,7 +411,10 @@ export function yakitUiIconsPurePlugin() {
     name: 'yakit-ui-icons-pure-factories',
     enforce: 'pre' as const,
     buildStart() {
-      for (const family of ICON_FAMILIES) importedNames[family].clear()
+      for (const family of ICON_FAMILIES) {
+        requiredImports[family].clear()
+        sharedImports[family].clear()
+      }
       factoryModules.clear()
       familyEntries.clear()
       oldIconImporters.clear()
@@ -552,22 +563,28 @@ export function yakitUiIconsPurePlugin() {
         throw new Error(`yakit-ui-icons oldicon startup closure violations:\n${details.join('\n')}`)
       }
 
-      const renderedNames: Record<IconFamily, Set<string>> = {
-        outline: new Set(),
-        solid: new Set(),
-        colorful: new Set(),
-        oldicon: new Set(),
-      }
+      const renderedNames = familyNames()
+      const livePublicExports = familyNames()
+      const liveFactoryExports = familyNames()
 
       for (const output of Object.values(bundle)) {
         if (output.type !== 'chunk') continue
         for (const [rawId, renderedModule] of Object.entries(output.modules)) {
-          const factories = factoryModules.get(rawId.replaceAll('\\', '/'))
+          const id = rawId.replaceAll('\\', '/')
+          if (ownerPrefix) {
+            const entryFamily = id.match(PUBLIC_OUTPUT_MODULE_RE)?.[1] as IconFamily | undefined
+            if (entryFamily) for (const name of renderedModule.renderedExports) livePublicExports[entryFamily].add(name)
+          }
+          const factories = factoryModules.get(id)
           if (!factories) continue
-          if (factories.family === 'oldicon') {
+          if (ownerPrefix || factories.family === 'oldicon') {
             for (const renderedExport of renderedModule.renderedExports) {
               const displayName = factories.displayNameByExport.get(renderedExport)
-              if (displayName) renderedNames.oldicon.add(displayName)
+              if (!displayName) continue
+              liveFactoryExports[factories.family].add(displayName)
+              if (factories.family === 'oldicon' || renderedModule.code == null) {
+                renderedNames[factories.family].add(displayName)
+              }
             }
           }
           if (renderedModule.code == null) continue
@@ -580,11 +597,12 @@ export function yakitUiIconsPurePlugin() {
       }
 
       for (const family of ICON_FAMILIES) {
+        const declared = new Set([...requiredImports[family], ...sharedImports[family]])
         const hasEntry =
           family === 'oldicon'
             ? [...factoryModules.values()].some((module) => module.family === 'oldicon')
             : familyEntries.has(family)
-        if (importedNames[family].size === 0 && !hasEntry) continue
+        if (declared.size === 0 && !hasEntry) continue
         const publicMap =
           family === 'oldicon'
             ? new Map(
@@ -599,20 +617,28 @@ export function yakitUiIconsPurePlugin() {
             : buildPublicMap(family)
         const importedDisplayNames = new Set<string>()
 
-        for (const publicName of importedNames[family]) {
+        for (const publicName of declared) {
           const mapping = publicMap.get(publicName)
           if (!mapping) {
             throw new Error(`Missing yakit-ui-icons ${family} imported public mapping: ${publicName}`)
           }
           importedDisplayNames.add(mapping.displayName)
-          if (!renderedNames[family].has(mapping.displayName)) {
+          // 共享模块只导出部分功能时，其余导出引用的图标可以随之裁剪。
+          // 入口自身的导入，以及打包器报告仍在使用的公开或内部绑定，必须有工厂侧的保留依据。
+          const required =
+            requiredImports[family].has(publicName) ||
+            livePublicExports[family].has(publicName) ||
+            liveFactoryExports[family].has(mapping.displayName)
+          if (required && !renderedNames[family].has(mapping.displayName)) {
             throw new Error(
               `yakit-ui-icons ${family} imported public name was not retained: ${publicName} -> ${mapping.displayName}`,
             )
           }
         }
 
-        const unexpected = [...renderedNames[family]].filter((name) => !importedDisplayNames.has(name))
+        const unexpected = [...new Set([...renderedNames[family], ...liveFactoryExports[family]])].filter(
+          (name) => !importedDisplayNames.has(name),
+        )
         if (unexpected.length > 0) {
           throw new Error(`yakit-ui-icons ${family} bundle retained unimported factories: ${unexpected.join(', ')}`)
         }
@@ -640,7 +666,8 @@ export function yakitUiIconsPurePlugin() {
       const extension = normalizedId.split('?', 1)[0].match(/\.([cm]?[jt]sx?)$/)?.[1]
       const lang = extension === 'tsx' || extension === 'jsx' || extension === 'ts' ? extension : 'js'
       const importMetadata = { importsOldIconBarrel: false, oldIconPerIconNames: new Set<string>() }
-      if (collectYakitUiIconImports(this.parse(code, { lang }), id, importedNames, importMetadata)) {
+      const imports = !ownerPrefix || normalizedId.startsWith(ownerPrefix) ? requiredImports : sharedImports
+      if (collectYakitUiIconImports(this.parse(code, { lang }), id, imports, importMetadata)) {
         oldIconImporters.add(normalizedId)
       }
       if (importMetadata.importsOldIconBarrel) {

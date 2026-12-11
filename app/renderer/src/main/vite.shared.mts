@@ -19,6 +19,8 @@ export interface RendererCodeSplittingGroup {
 
 export interface RendererConfigOptions {
   rootDir: string
+  /** 独立主窗必须保留此目录中的图标导入；不设置时所有源码导入都严格检查。 */
+  strictIconImportRoot?: string
   outDir: string
   mode: string
   command: 'build' | 'serve'
@@ -84,7 +86,7 @@ export const createRendererConfig = (options: RendererConfigOptions): UserConfig
     define: { ...createProcessEnvDefines(options.mode, rootDir), ...options.define },
     plugins: [
       ...options.pluginsBefore,
-      yakitUiIconsPurePlugin(),
+      yakitUiIconsPurePlugin(options.strictIconImportRoot),
       react(),
       nodePolyfills({
         include: ['buffer', 'process', 'stream', 'util', 'events', 'path', 'crypto', 'timers', 'vm'],

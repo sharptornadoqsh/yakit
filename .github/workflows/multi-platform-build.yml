@@ -74,10 +74,22 @@ jobs:
             win_artifact: ${{ steps.export_names.outputs.win_artifact }}
 
         steps:
+            - name: 核对 NewMemfit 构建分支
+              if: ${{ inputs.version == 'new-memfit' }}
+              shell: bash
+              run: |
+                  if [[ "$GITHUB_REF" != "refs/heads/gongkong" ]]; then
+                    echo "::error::NewMemfit 只允许从 gongkong 分支构建。"
+                    exit 1
+                  fi
+                  printf 'NewMemfit 构建源：%s @ %s\n' "$GITHUB_REF" "$GITHUB_SHA"
+
             - name: Display incoming configuration parameters
               run: echo ${{ inputs.platform }} ${{ inputs.legacy }} ${{ inputs.version }} ${{ inputs.engine }} ${{ inputs.engineVersion }} ${{ inputs.devTool }} ${{ inputs.skipEnterpriseLicense }} ${{ inputs.sign }}
 
             - uses: actions/checkout@v4
+              with:
+                  ref: ${{ inputs.version == 'new-memfit' && github.sha || '' }}
             - uses: actions/setup-node@v4
               with:
                   node-version: 22.22.1
@@ -516,6 +528,8 @@ jobs:
         runs-on: windows-latest
         steps:
             - uses: actions/checkout@v4
+              with:
+                  ref: ${{ inputs.version == 'new-memfit' && github.sha || '' }}
 
             - name: Download windows installer artifact
               uses: actions/download-artifact@v4

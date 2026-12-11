@@ -74,6 +74,7 @@ function noopAntdComponentStylePlugin(): Plugin {
 export default defineConfig(({ mode, command }) =>
   createRendererConfig({
     rootDir,
+    strictIconImportRoot: industrial ? path.resolve(rootDir, 'src/pages/IndustrialWorkbench') : undefined,
     outDir,
     mode,
     command,
