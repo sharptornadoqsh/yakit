@@ -64,12 +64,16 @@ export async function signMacEngine(engine, identity) {
   await run('codesign', ['--verify', '--strict', engine.binary])
 }
 
+export function writeEngineArchive(binary, destination) {
+  const archive = new (require('adm-zip'))()
+  archive.addLocalFile(binary, 'bins')
+  archive.writeZip(destination)
+}
+
 export async function injectEngine(engine, appRoot, target) {
   const bins = path.join(appRoot, 'bins')
   await mkdir(bins, { recursive: true })
-  const archive = new (require('adm-zip'))()
-  archive.addLocalFile(engine.binary, 'bins')
-  archive.writeZip(path.join(bins, 'yak.zip'))
+  writeEngineArchive(engine.binary, path.join(bins, 'yak.zip'))
   await writeFile(path.join(bins, 'engine-version.txt'), `${engine.version}\n`)
   await writeFile(path.join(bins, 'engine-build-type.txt'), `${engine.type}\n`)
   if (target.platform === 'darwin') {

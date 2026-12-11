@@ -6,7 +6,9 @@
 
 在 **Actions → Multi-Platform Build Develop → Run workflow** 选择分支 **`gongkong`**，`version` 选 **`new-memfit`**。例如 Windows 版选择 `platform=windows`；`engine`、`engineVersion` 和 `legacy` 保持项目已有语义，按部署环境选择。首轮不需要签名时，`sign=false`。Windows 工件名为 `NewMemfit-<版本号>-windows-amd64.exe`（legacy 另带后缀）。仅本地改动不会改变 GitHub 页面上的下拉选项。
 
-[工控工作流](../.github/workflows/multi-platform-build.yml) 在检出前核对分支。构建任务和可选的 Windows 签名任务都检出该次触发的同一个提交，不从其他产品分支取源码。修复推送后请新建一次运行；在旧运行中点 **Re-run jobs** 不会使用新提交。也可以用 CLI 指定分支，例如：
+[工控工作流](../.github/workflows/multi-platform-build.yml) 在检出前核对分支。**只选 Windows** 时，由独立的 **NewMemfit · Windows x64** 作业在 `windows-2022` 上构建，不申请 macOS 运行器。普通版和 legacy 都按各自的选项出包；启用内置引擎时会校验官方下载的 SHA256。`engineVersion` 可留空使用最新版本，或填写如 `1.4.9-beta10` 的版本号；指定版本需有对应的 `.exe.sha256.txt`，缺失或不匹配会停止打包。安装包先上传，只有勾选签名才从同次运行取回这一个文件，签名成功后覆盖同名工件。构建和签名均锁定触发时的提交。
+
+其他平台、其他发行版以及 `mwl`（一次打多个平台）沿用原流程。这是按平台迁移的第一步，不会改变已经排队的旧运行。使用新配置请点 **Run workflow**，不要在旧运行中点 **Re-run jobs**。也可以用 CLI 指定分支，例如：
 
 ```sh
 gh workflow run multi-platform-build.yml --repo sharptornadoqsh/yakit --ref gongkong -f platform=windows -f version=new-memfit

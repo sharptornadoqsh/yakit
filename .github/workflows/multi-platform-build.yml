@@ -63,6 +63,7 @@ on:
 
 jobs:
     build_yakit:
+        if: ${{ inputs.version != 'new-memfit' || inputs.platform != 'windows' }}
         runs-on: macos-15
         env:
             CI: ""
@@ -74,7 +75,8 @@ jobs:
             win_artifact: ${{ steps.export_names.outputs.win_artifact }}
 
         steps:
-            - name: 核对 NewMemfit 构建分支
+            - &new_memfit_ref
+              name: 核对 NewMemfit 构建分支
               if: ${{ inputs.version == 'new-memfit' }}
               shell: bash
               run: |
@@ -90,7 +92,8 @@ jobs:
             - uses: actions/checkout@v4
               with:
                   ref: ${{ inputs.version == 'new-memfit' && github.sha || '' }}
-            - uses: actions/setup-node@v4
+            - &build_node
+              uses: actions/setup-node@v4
               with:
                   node-version: 22.22.1
                   # 缓存 yarn 依赖包 ↓↓↓
@@ -284,7 +287,8 @@ jobs:
               if: ${{ inputs.legacy }}
               working-directory: ./
 
-            - name: 验证工控流程、知识库与桌面接口
+            - &new_memfit_tests
+              name: 验证工控流程、知识库与桌面接口
               if: ${{ inputs.version == 'new-memfit' }}
               shell: bash
               run: |
@@ -305,7 +309,8 @@ jobs:
                     *) echo "未知的输入值: ${{ inputs.version }}" >&2; exit 1 ;;
                   esac
 
-            - name: "Build Renders"
+            - &build_renderers
+              name: "Build Renders"
               working-directory: ./
               run: yarn cli build -v ${{ env.CLI_EDITION }} ${{ inputs.devTool && '--devtools' || '' }} ${{ inputs.skipEnterpriseLicense && '--no-license' || '' }}
 
@@ -448,7 +453,8 @@ jobs:
                   # IRifyEnpriTrace -1.3.4-sp6-darwin-arm64(.dmg|.exe|.AppImage)
                   # EnpriTrace      -1.4.1-0426-linux-legacy-arm64.run
 
-            - name: Save Electron source maps
+            - &electron_sourcemaps
+              name: Save Electron source maps
               if: always()
               uses: actions/upload-artifact@v4
               with:
@@ -520,12 +526,71 @@ jobs:
                   if-no-files-found: error
                   retention-days: 7
 
-    # 给 Windows 安装包外壳做 Authenticode 签名(仅 windows/mwl 平台)
-    # 下载 build_yakit 产出的安装包，签名后用 overwrite 覆盖回同名 artifact
+    build_new_memfit_windows:
+        name: NewMemfit · Windows x64
+        if: ${{ inputs.version == 'new-memfit' && inputs.platform == 'windows' }}
+        runs-on: windows-2022
+        permissions:
+            contents: read
+        defaults:
+            run:
+                shell: bash
+        env:
+            CI: ""
+            NODE_OPTIONS: --max_old_space_size=4096
+            CLI_EDITION: new-memfit
+            YAKIT_BUILTIN_ENGINE: ${{ inputs.engine && 'on' || 'off' }}
+            WIN_LEGACY: ${{ inputs.legacy && 'true' || 'false' }}
+            OMIT_ENGINE_VERSION: ${{ inputs.noBuiltInYakVersion && 'true' || 'false' }}
+        outputs:
+            win_artifact: ${{ steps.installer.outputs.win_artifact }}
+        steps:
+            - *new_memfit_ref
+            - name: 检出本次触发的工控提交
+              uses: actions/checkout@v4
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - *build_node
+            - name: 安装根项目和渲染端锁定依赖
+              run: |
+                  yarn install --frozen-lockfile --non-interactive
+                  yarn --cwd app/renderer/src/main install --frozen-lockfile --non-interactive
+            - name: 配置旧版 Electron
+              if: ${{ inputs.legacy }}
+              run: yarn add --dev --exact electron@22.3.27 --non-interactive
+            - *new_memfit_tests
+            - *build_renderers
+            - name: 准备 Windows 内置引擎
+              if: ${{ inputs.engine }}
+              env:
+                  REQUESTED_ENGINE_VERSION: ${{ inputs.engineVersion }}
+              run: node scripts/new-memfit-windows.mjs engine
+            - name: 生成工控 Windows 安装包
+              run: yarn cli pack -s win -v new-memfit ${{ inputs.legacy && '--legacy' || '' }}
+            - name: 核对打包后的发行身份和引擎
+              id: installer
+              run: node scripts/new-memfit-windows.mjs verify
+            - *electron_sourcemaps
+            - name: 上传工控 Windows 安装包
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ${{ steps.installer.outputs.win_artifact }}
+                  path: release/${{ steps.installer.outputs.win_artifact }}
+                  if-no-files-found: error
+                  retention-days: 7
+
+    # 两条构建路径互斥；只签成功作业在本次运行中上传的安装包。
     sign_windows:
-        needs: build_yakit
-        if: ${{ contains(fromJSON('["windows","mwl"]'), inputs.platform) && (inputs.version != 'new-memfit' || inputs.sign) }}
+        needs: [build_yakit, build_new_memfit_windows]
+        if: >-
+            ${{ !cancelled() && !failure() &&
+                (needs.build_new_memfit_windows.result == 'success' || needs.build_yakit.result == 'success') &&
+                contains(fromJSON('["windows","mwl"]'), inputs.platform) &&
+                (inputs.version != 'new-memfit' || inputs.sign) }}
         runs-on: windows-latest
+        env:
+            WIN_ARTIFACT: ${{ needs.build_new_memfit_windows.outputs.win_artifact || needs.build_yakit.outputs.win_artifact }}
         steps:
             - uses: actions/checkout@v4
               with:
@@ -534,13 +599,14 @@ jobs:
             - name: Download windows installer artifact
               uses: actions/download-artifact@v4
               with:
-                  name: ${{ needs.build_yakit.outputs.win_artifact }}
+                  name: ${{ env.WIN_ARTIFACT }}
                   path: release
 
             - name: Sign Windows installer
               uses: ./.github/actions/sign-windows
               with:
                   path: release
+                  pattern: ${{ env.WIN_ARTIFACT }}
                   key-vault-url: ${{ secrets.AZURE_YAK_CODE_SIGN_KEY_VAULT_URI }}
                   key-vault-client-id: ${{ secrets.AZURE_YAK_CODE_SIGN_KEY_VAULT_APPLICATION_ID }}
                   key-vault-tenant-id: ${{ secrets.AZURE_YAK_CODE_SIGN_KEY_VAULT_DIRECTORY_ID }}
@@ -551,8 +617,8 @@ jobs:
             - name: Re-upload signed windows installer
               uses: actions/upload-artifact@v4
               with:
-                  name: ${{ needs.build_yakit.outputs.win_artifact }}
-                  path: release
+                  name: ${{ env.WIN_ARTIFACT }}
+                  path: release/${{ env.WIN_ARTIFACT }}
                   overwrite: true
                   if-no-files-found: error
                   retention-days: 7
