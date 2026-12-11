@@ -50,6 +50,9 @@ describe('工业萃取持久作业账本', () => {
     ['chat_unavailable', '对话模型服务不可用'],
     ['chat_timeout', '对话模型请求超时'],
     ['chat_auth', '对话模型服务返回鉴权或访问权限错误'],
+    ['chat_stream_interrupted', '流式回包中断'],
+    ['chat_rate_limited', 'HTTP 429'],
+    ['chat_provider_denied', '不向当前客户端提供服务'],
     ['name_conflict', '名称与已有库冲突'],
     ['engine_connection', '知识引擎连接'],
   ])('认领阶段的固定错误 %s 持久化为中文原因，异常正文不落盘', async (code, label) => {

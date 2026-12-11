@@ -4,7 +4,7 @@ const { createExtractionJobs } = require('./industrialExtractionJobs')
 const { createEmbeddingService, ENGINE_PROFILE } = require('./industrialEmbedding')
 const { libraryViews } = require('./industrialLibraryViews')
 const { askKnowledge } = require('./industrialKnowledgeQA')
-const { openNativeChat } = require('./industrialNativeChat')
+const { openNativeChat, openExtractionChat } = require('./industrialNativeChat')
 
 const SCHEMA = 'industrial.full.v2'
 const hash = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex')
@@ -125,7 +125,7 @@ function createKnowledgeRuntime({ directory, safeStorage, resolveProxy, onProgre
           if (group.providerFingerprint !== ENGINE_PROFILE) {
             provider = await models.openProvider(group.providerFingerprint)
             await provider.embed(['工控连接测试'])
-            const chat = await openNativeChat(client)
+            const chat = await openExtractionChat(client)
             generation = chat.fingerprint
             provider = { ...provider, chat: chat.chat, chatModel: chat.model }
           }

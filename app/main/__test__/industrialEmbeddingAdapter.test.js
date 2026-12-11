@@ -52,8 +52,8 @@ function setup() {
           const p = await (await send('/params', {})).json()
           const write = p.mode === 'write'
           const n = write ? p.entries.length : 0,
-            e = write ? p.entries[0].entities.length : 0,
-            r = write ? p.entries[0].relations.length : 0
+            e = write ? p.entries.reduce((sum, row) => sum + row.entities.length, 0) : 0,
+            r = write ? p.entries.reduce((sum, row) => sum + row.relations.length, 0) : 0
           const vectors = write ? n + e + r : 1
           for (let i = 0; i < vectors; i++) {
             const response = await send('/embed', { input: write ? p.entries[0].quote : p.query })
@@ -62,7 +62,11 @@ function setup() {
           await send(
             '/done',
             write
-              ? { written: n, entryIds: [id], deltas: { entries: n, entities: e, relations: r, vectors } }
+              ? {
+                  written: n,
+                  entryIds: p.entries.map((_, i) => (i === 0 ? id : randomUUID())),
+                  deltas: { entries: n, entities: e, relations: r, vectors },
+                }
               : { hits: [{ id, score: 0.82 }] },
           )
           stream.emit('end')
@@ -98,6 +102,32 @@ function setup() {
   return { input, id, client, provider, stages }
 }
 describe('工控模型适配边界', () => {
+  it('单个切片的 36 条独立引文逐条验证，不截断到 32 条', async () => {
+    const { input, client, provider } = setup()
+    const entries = Array.from({ length: 36 }, (_, i) => ({
+      title: '要求' + i,
+      quote: '工件' + i + '需检验。',
+      entities: [{ name: '工件' + i, type: '部件' }],
+      relations: [],
+    }))
+    provider.chat.mockResolvedValue(JSON.stringify({ entries }))
+    const filePath = await fixture('逐项.md', entries.map((e) => e.quote).join('\n'))
+    await expect(runIndustrialExtraction(client, { ...input, filePath }, provider)).resolves.toMatchObject({
+      chunks: 1,
+      entries: 36,
+      entities: 36,
+      vectors: 72,
+    })
+    expect(provider.chat).toHaveBeenCalledTimes(1)
+  })
+  it('文档条目超过总预算立即报错，不启用写入', async () => {
+    const { input, client, provider } = setup()
+    provider.chat.mockResolvedValue(JSON.stringify({ entries: Array(4097).fill({}) }))
+    await expect(runIndustrialExtraction(client, { ...input, filePath: await fixture() }, provider)).rejects.toThrow(
+      '条目过多',
+    )
+    expect(client.DebugPlugin).not.toHaveBeenCalled()
+  })
   it.each([
     ['full', 2, 1, 4],
     ['knowledge', 0, 0, 1],

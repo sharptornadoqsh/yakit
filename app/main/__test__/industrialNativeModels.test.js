@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { describe, it, expect, vi } from 'vitest'
 import { registerModelWindow, invokeModel } from '../handlers/industrialNativeModels'
-import { openNativeChat } from '../handlers/industrialNativeChat'
+import { openExtractionChat, openNativeChat } from '../handlers/industrialNativeChat'
 
 describe('工控原生模型设置', () => {
   it('同一设置窗重复打开不新建；只接受该窗口主框架的模型操作', async () => {
@@ -169,6 +169,9 @@ describe('工控原生模型设置', () => {
   it.each([
     ['timeout', 'chat_timeout'],
     ['auth', 'chat_auth'],
+    ['stream', 'chat_stream_interrupted'],
+    ['limited', 'chat_rate_limited'],
+    ['provider_denied', 'chat_provider_denied'],
     ['grpc-deadline', 'chat_timeout'],
     ['unavailable', 'chat_unavailable'],
   ])('萃取的原生聊天错误 %s 只返回固定的聊天分类', async (reason, jobCode) => {
@@ -178,9 +181,10 @@ describe('工控原生模型设置', () => {
       GetAIGlobalConfig: (_params, done) =>
         done(null, { IntelligentModels: [{ ModelName: '合成主模型', Provider: { Type: 'openai' } }] }),
     }
-    const gen = await openNativeChat(client)
+    const gen = await openExtractionChat(client)
     const result = gen.chat([{ role: 'user', content: '合成测试' }])
     await vi.waitFor(() => expect(client.DebugPlugin).toHaveBeenCalledOnce())
+    expect(client.DebugPlugin.mock.calls[0][0].Code).toContain('withMessages, ai.timeout(360)')
     if (reason === 'grpc-deadline') stream.emit('error', Object.assign(new Error('fixture-private'), { code: 4 }))
     else {
       stream.emit('data', {
