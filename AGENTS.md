@@ -305,3 +305,27 @@ yarn cli pack -s mac -v yakit
 | `yarn cli pack -s <os> -v <edition>` | electron-builder 打安装包（`win\|mac\|linux\|mwl`） |
 
 `-v` 取值：`yakit` / `yakitEE` / `yakitSE` / `irify` / `irifyEE` / `memfit`（另有 `breachtrace`）。
+
+## NewMemfit 工控版（`gongkong`）
+
+本节仅适用于独立发行版 `new-memfit`。日常在本地修改、测试和静态验证，不在本机编译或打安装包。具体操作见[工控版使用说明](docs/new-memfit.md)。
+
+### 会话、模型与知识库
+
+- 新批次默认使用“工控”场景（`drawing-cards`）。复用 Memfit 的欢迎区和输入栏；问答走本批所选库，制卡走已有的图纸、范围和工艺依据核对流程，不转交通用 Agent。
+- `@` 保留技能、知识库、工具、文件系统和场景五类入口，只显示实际可用的资源；文件系统只列本批附件。没有数据就显示空态，不填演示条目，不注册网安工具。
+- 大语言模型复用 Memfit 原生设置和[引擎生成接口](app/main/handlers/industrialNativeChat.js)。同一引擎配置无需重复填写密钥，不另建按厂商或内外网区分的聊天表单。对 Chat Completions，`…/v1` 填 **BaseURL** 并关闭 Endpoint；显式启用 **Endpoint** 时填完整的 `…/v1/chat/completions`。测试只用合成凭据。
+- Embedding 独立用于建索引和语义检索。已建库查询时用建库绑定的模型，不因更换默认模型而重写旧索引。用“试查知识库”区分实际走的是语义检索还是关键词检索；试查不调用聊天模型，连接测试成功也不等于知识库检索已验证。
+
+### 构建、排错与交付
+
+- 工控发布只用[本分支工作流](.github/workflows/multi-platform-build.yml)。构建和可选签名都检出触发时的 `gongkong` 提交，不从 `qsh` 或 `master` 取源码。推送修复后用 **Run workflow** 在 `gongkong` 上新建运行；**Re-run jobs** 仍使用旧提交。
+- 仅 `version=new-memfit` 且 `platform=windows` 时使用 `windows-2022` 原生作业；其他平台和多平台 `mwl` 保留原流程。内置引擎须通过 SHA256 校验，普通版和 legacy 的归档内都应有 `bins/yak_windows_amd64.exe`。先上传安装包；仅当 `sign=true` 时签名并覆盖同次运行的同名工件。
+- `Waiting for a runner` 表示仍在排队，不是编译失败。若主窗口出现 `AIOutlined -> AIOutlined` 一类图标保留错误，先查[图标插件](app/renderer/vite-plugins/yakitUiIconsPurePlugin.mts)和工控主窗的 `strictIconImportRoot`：入口直接使用的图标必须保留，共享模块未使用的导出允许裁剪。不要强行引入无用图标，也不要关闭 Link 或其他发行版的严格校验。
+
+从仓库根目录运行以下定向回归，不会生成应用安装包：
+
+```sh
+node node_modules/vitest/vitest.mjs run app/main/__test__/newMemfitEdition.test.js app/main/__test__/industrialWindowsBuild.test.js
+node node_modules/vitest/vitest.mjs run --config scripts/icon-migration/vitest.config.mts scripts/icon-migration/__test__/colorful-plugin.test.ts
+```
