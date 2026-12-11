@@ -12,7 +12,7 @@ function normalizedNumber(text) {
     .replace(/\s/g, '')
     .replace(/[·•。]/g, '.')
     .replace(/[一—–−]/g, '-')
-  return /^(?=[A-Z0-9.-]*\d)[A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)+$/i.test(value) ? value : ''
+  return /^(?=[A-Z0-9_.-]*\d)[A-Z][A-Z0-9]*(?:[._-][A-Z0-9]+)+$/i.test(value) ? value : ''
 }
 
 function titleCandidate(page, sourceName) {
@@ -29,7 +29,13 @@ function titleCandidate(page, sourceName) {
   const ids = lines
     .filter((row) => row.x >= page.width * 0.4 && row.y >= page.height * 0.16 && normalizedNumber(row.text))
     .sort((a, b) => b.y - a.y)
-  const id = ids[0]
+  const product = lines.find(
+    (r) =>
+      r.x > page.width * 0.67 &&
+      r.y > page.height * 0.42 &&
+      /^(?:(?:电液控|内进液|长电液控)?活塞杆|(?:推移)?千斤顶)(?:$|[\d（(φΦQ\s×-])/.test(r.text),
+  )
+  const id = product ? ids.find((r) => r.y >= product.y && Math.abs(r.x - product.x) < page.width * 0.12) : ids[0]
   const name =
     id &&
     lines
@@ -45,7 +51,12 @@ function titleCandidate(page, sourceName) {
           !/^(名称|标记|图号|材料|重量|序号|备注|设计|审核|日期|签字|比例|张|记重)$/.test(row.text),
       )
       .sort((a, b) => b.h - a.h)[0]
-  return { drawingNumber: id ? normalizedNumber(id.text) : '', name: name?.text || '', page: page.page, sourceName }
+  return {
+    drawingNumber: id ? normalizedNumber(id.text) : '',
+    name: product?.text || name?.text || '',
+    page: page.page,
+    sourceName,
+  }
 }
 
 async function identifyPdf(sourcePath) {
@@ -61,19 +72,34 @@ async function identifyPdf(sourcePath) {
   if (!file.isFile() || file.size <= 0 || file.size > 64 * 1024 * 1024)
     throw new Error('图纸应为小于等于 64 MiB 的非空 PDF。')
   const exe = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const readPages = async (retryPages = []) => {
+  const readPages = async (retryPages = [], detail = false) => {
     const output = await run(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ocrScript], {
       windowsHide: true,
       timeout: 180000,
       maxBuffer: 16 * 1024 * 1024,
       encoding: 'utf8',
-      env: { ...process.env, INDUSTRIAL_DRAWING_PATH: sourcePath, INDUSTRIAL_RETRY_PAGES: retryPages.join(',') },
+      env: {
+        ...process.env,
+        INDUSTRIAL_DRAWING_PATH: sourcePath,
+        INDUSTRIAL_RETRY_PAGES: retryPages.join(','),
+        INDUSTRIAL_ROD_DETAIL: detail ? '1' : '',
+      },
     })
     return output.stdout
       .trim()
       .split(/\r?\n/)
       .filter(Boolean)
-      .map((line) => titleCandidate(JSON.parse(line), path.basename(sourcePath)))
+      .map((line) => {
+        const page = JSON.parse(line)
+        if (!detail) return titleCandidate(page, path.basename(sourcePath))
+        return {
+          page: page.page,
+          drawingNotes: page.lines
+            .map((words) => words.map((w) => w.t).join(''))
+            .filter((t) => /调质|材质|材料|表面|硬度|熔覆|[HＨ][BRC]/i.test(t))
+            .join('\n'),
+        }
+      })
   }
   try {
     const rows = await readPages()
@@ -82,9 +108,22 @@ async function identifyPdf(sourcePath) {
       const retried = new Map((await readPages(missing.map((row) => row.page))).map((row) => [row.page, row]))
       for (const row of missing) {
         const other = retried.get(row.page)
-        if (other?.name && other.drawingNumber && (!row.drawingNumber || row.drawingNumber === other.drawingNumber)) {
+        if (
+          other?.name &&
+          other.drawingNumber &&
+          (!row.name || other.name === row.name) &&
+          (!row.drawingNumber || row.drawingNumber === other.drawingNumber)
+        ) {
           Object.assign(row, other)
         }
+      }
+    }
+    const rods = rows.filter((row) => row.name.includes('活塞杆')).map((row) => row.page)
+    if (rods.length) {
+      const details = await readPages(rods, true)
+      for (const row of rows) {
+        const detail = details.find((d) => d.page === row.page)
+        if (detail?.drawingNotes) row.drawingNotes = detail.drawingNotes
       }
     }
     return rows

@@ -21,7 +21,9 @@ declare global {
           page?: number
         }[]
       >
-      identifyDrawing(file: File): Promise<{ drawingNumber: string; name: string; page: number; sourceName: string }[]>
+      identifyDrawing(
+        file: File,
+      ): Promise<{ drawingNumber: string; name: string; page: number; sourceName: string; drawingNotes?: string }[]>
       extractLibrary(
         name: string,
         files: File[],

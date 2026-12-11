@@ -1,4 +1,7 @@
 import type { CardKind, PartSpec, RuleEvidence } from './cardWorkflow'
+import { isRod, rodSourceScope } from './rodEvidence'
+import { rodOperationIssue, type RodOperation } from './rodOperation'
+import { readVector } from './rodSketch'
 
 export interface SourceEntry {
   id: string
@@ -14,6 +17,7 @@ export interface Requirement {
   reference?: { entryId: string; documentId: string; version: string; location: string }
 }
 export interface ReviewedRule extends RuleEvidence {
+  operation?: RodOperation
   entryId: string
   time?: Requirement
   sketch?: Requirement
@@ -56,6 +60,7 @@ export function reviewError(rule: ReviewedRule, entry: SourceEntry, related: Sou
   if (!entry.text.includes(rule.quote)) return '引用必须是当前知识条目中可逐字定位的原文。'
   if (!rule.enabled) return '仅可登记已与原件核对、当前有效且适用于本件的依据。'
   if (rule.role === 'process') {
+    const rod = isRod(rule.partName, rule.cardKind)
     if (!rule.drawingNumber?.trim() || !rule.drawingRevision?.trim()) {
       return '请先核实本件图号和图纸修订，再登记这道工序的适用依据。'
     }
@@ -70,8 +75,32 @@ export function reviewError(rule: ReviewedRule, entry: SourceEntry, related: Sou
       if (!requirement?.excerpt?.trim() || !source?.text.includes(requirement.excerpt)) {
         return `请引用原文说明${label}的实际要求或不适用依据。`
       }
+      if (
+        rod &&
+        label === '工时' &&
+        requirement.mode === 'required' &&
+        rodSourceScope(source, rule.drawingNumber, rule.drawingRevision) !== 'part'
+      )
+        return '工时须引用明确标识本件图号及图纸修订的核定结果，不采用示例、缓存或他件定额。'
     }
-    if (rule.time?.mode === 'required') {
+    if (rod) {
+      const issue = rodOperationIssue(
+        rule.operation,
+        entry.text,
+        rule.time?.mode === 'required',
+        rule.time?.excerpt || '',
+      )
+      if (issue) return issue
+      if (rule.sketch?.mode === 'required') {
+        if (!rule.operation?.drawingCheck?.trim()) return '请登记本件本工序的模板位置、原生图元及标注核对记录。'
+        try {
+          readVector(rule.image || '')
+        } catch (e) {
+          return e instanceof Error ? e.message : 'SVG 无效。'
+        }
+      }
+    }
+    if (!rod && rule.time?.mode === 'required') {
       const raw = rule.time.value?.trim()
       if (
         !raw ||
@@ -81,7 +110,7 @@ export function reviewError(rule: ReviewedRule, entry: SourceEntry, related: Sou
         return '工时必须有原文中可定位的核定数值和单位；只有公式或待定说明时暂不出卡。'
       }
     }
-    if (rule.sketch?.mode === 'required' && !rule.image?.match(/^data:image\/(png|jpeg);base64,/)) {
+    if (!rod && rule.sketch?.mode === 'required' && !rule.image?.match(/^data:image\/(png|jpeg);base64,/)) {
       return '本工序需要工序图，请附已核对的 PNG 或 JPEG 图样。'
     }
   }
@@ -104,9 +133,19 @@ export function routeIssue(route: string[], rules: ReviewedRule[]): string {
         r.sketch?.mode,
         r.sketch?.excerpt,
         r.image,
+        r.operation,
       ]),
     )
     if (new Set(signatures).size > 1) return '同一道工序的具体要求冲突：' + key
+  }
+  if (operations.some((r) => isRod(r.partName, r.cardKind))) {
+    if (route.some((key, i) => key !== String(i * 5)))
+      return '请按本件实际路线从 0 起、每道加 5 编号；原工艺编号用于定位规则。'
+    const images = route
+      .map((key) => operations.find((r) => r.ruleKey === key))
+      .filter((r) => r?.sketch?.mode === 'required')
+      .map((r) => r!.image)
+    if (new Set(images).size !== images.length) return '共用工序图只在规定的后一工序插入一次。'
   }
   return ''
 }

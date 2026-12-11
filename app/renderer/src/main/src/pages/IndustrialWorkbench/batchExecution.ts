@@ -3,6 +3,8 @@ import type { CardKind, PartSpec } from './cardWorkflow'
 import { reviewedKey, routeIssue, verifySources } from './cardRecords'
 import type { CardRecord, ReviewedRule, SourceEntry } from './cardRecords'
 import type { WorkSession } from './sessionData'
+import { checkRodReview, isRod } from './rodEvidence'
+import { hardnessIssue } from './rodOperation'
 
 export interface BatchTask {
   part: PartSpec
@@ -100,6 +102,15 @@ export async function advanceBatch(initial: WorkSession, tasks: BatchTask[], por
     const { check, verified, ev, rules, routeWarning } = evaluation
     if (check.notes.length) sourceChanged = true
     const issues = [...check.notes, ...ev.issues, ...(routeWarning ? [routeWarning] : [])]
+    if (isRod(part.name, kind) && session.flow!.rodReviews?.[part.id]?.signature) {
+      const heat = hardnessIssue(rules, session.flow!.facts[part.id]?.['调质硬度']?.value || '')
+      if (heat) issues.push(heat)
+      try {
+        await checkRodReview(part, session.flow!, lookup)
+      } catch (e) {
+        issues.push(e instanceof Error ? e.message : String(e))
+      }
+    }
     if (ev.missingFields.length || issues.length) {
       held.push({ ...task, fields: ev.missingFields, issues })
       continue

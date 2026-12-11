@@ -1,3 +1,5 @@
+import { isRod, rodBinding, rodFields, type RodReview } from './rodEvidence'
+
 export type CardKind = 'machining' | 'assembly'
 
 export interface PartSpec {
@@ -6,6 +8,7 @@ export interface PartSpec {
   drawingNumber: string
   drawingRevision: string
   source: string
+  drawingNotes?: string
   cardKinds: CardKind[]
   requiredFields: string[]
   requiredFieldsByCard?: Partial<Record<CardKind, string[]>>
@@ -44,6 +47,7 @@ interface Artifact {
 }
 
 export interface CardWorkflow {
+  rodReviews?: Record<string, RodReview>
   parts: PartSpec[]
   selectedLibraryIds: string[]
   libraryEpochs?: Record<string, number>
@@ -117,7 +121,12 @@ export function setPartFact(
     const key = cardId(partId, kind)
     if (artifacts[key]?.fields.includes(field)) delete artifacts[key]
   }
-  return { ...state, artifacts, facts: { ...state.facts, [partId]: { ...previous, [field]: entry } } }
+  const review = state.rodReviews?.[partId]
+  const rodReviews =
+    review && rodFields.includes(field)
+      ? { ...state.rodReviews, [partId]: { ...review, signature: '' } }
+      : state.rodReviews
+  return { ...state, rodReviews, artifacts, facts: { ...state.facts, [partId]: { ...previous, [field]: entry } } }
 }
 
 function citationKey(rule: RuleEvidence): string {
@@ -154,8 +163,12 @@ function assess(state: CardWorkflow, partId: string, kind: CardKind, rules: Rule
     ...identityFields,
     ...part.requiredFields,
     ...(part.requiredFieldsByCard?.[kind] || []),
+    ...(isRod(part.name, kind) ? rodFields : []),
   ])
   const issues: string[] = []
+  const rodReview = isRod(part.name, kind) ? state.rodReviews?.[part.id] : undefined
+  if (isRod(part.name, kind) && (!rodReview?.signature || rodReview.binding !== rodBinding(state, part)))
+    issues.push('请对照本件图纸和当前对话挂载库核对活塞杆字段。')
   if (!state.selectedLibraryIds.length) issues.push('请先选择本次使用的知识库')
 
   const candidates = rules.filter(
@@ -223,6 +236,7 @@ function assess(state: CardWorkflow, partId: string, kind: CardKind, rules: Rule
     fieldNames.map((key) => [key, value(key), fact(key)?.source, fact(key)?.revision]),
     citationKeys,
     epochs,
+    ...(isRod(part.name, kind) ? [rodReview?.signature, rodReview?.notes] : []),
   ])
   return { missingFields, issues, citations, inputKey, fieldNames }
 }

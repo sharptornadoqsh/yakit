@@ -89,6 +89,15 @@ export function buildBatchReviewSheet(session: WorkSession, options: BatchReview
     out.push('', '**已确认事实及来源**', '')
     for (const [key, fact] of Object.entries(facts))
       out.push(line(fieldNames[key] || key, fact.value + '；出处：' + fact.source))
+    const rodReview = session.flow?.rodReviews?.[candidate.id]
+    if (rodReview) {
+      out.push('', '**活塞杆字段核对记录（核对当时的快照）**', '')
+      for (const [key, item] of Object.entries(rodReview.originals))
+        out.push(line(key + '图纸原标', item.value + '；' + item.source))
+      for (const h of rodReview.evidence.filter((h) => session.libraryIds.includes(h.library)))
+        out.push(line(h.field + '库内依据', h.title + ' / ' + h.library + ' / ' + h.entry + '；' + h.text))
+      for (const [key, note] of Object.entries(rodReview.notes)) out.push(line(key + '差异裁决', note))
+    }
     if (!Object.keys(facts).length) out.push('尚无单件补录或逐件核准的事实。')
     for (const kind of part?.cardKinds || candidate.cardKinds) {
       out.push('', '#### ' + kinds[kind], '')

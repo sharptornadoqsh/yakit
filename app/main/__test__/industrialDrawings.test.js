@@ -6,6 +6,16 @@ const line = (t, x, y, w, h) => [{ t, x, y, w, h }]
 const page = (lines) => ({ page: 2, width: 1000, height: 600, lines })
 
 describe('工控标题栏候选', () => {
+  it('活塞杆右侧标题与明细分开，OCR 不完整的图号不得用另一行的物料号顶替', () => {
+    const input = page([
+      line('UD-19', 460, 150, 60, 15),
+      line('活塞杆140×700', 770, 335, 120, 17),
+      line('H〔×300TY-OI', 770, 425, 120, 16),
+    ])
+    expect(titleCandidate(input, source)).toMatchObject({ name: '活塞杆140×700', drawingNumber: '', page: 2 })
+    input.lines[2] = line('TEST300_TY-01', 770, 425, 120, 17)
+    expect(titleCandidate(input, source).drawingNumber).toBe('TEST300_TY-01')
+  })
   it('读取底部标题，不把明细表首行当成本页零件', () => {
     const input = page([
       line('AA01.2-3', 450, 110, 105, 15),

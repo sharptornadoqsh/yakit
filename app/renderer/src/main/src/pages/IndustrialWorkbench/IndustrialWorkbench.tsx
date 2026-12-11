@@ -26,6 +26,8 @@ import { freshSession, newCandidate, newId, readSessions, saveSession, withUpdat
 import type { Candidate, WorkAction, WorkEvent, WorkMessage, WorkSession } from './sessionData'
 import CardSheet from './CardSheet'
 import FactDialog, { cardLabel } from './FactDialog'
+import RodEvidenceDialog from './RodEvidenceDialog'
+import { checkRodReview, isRod, rodBinding, rodFields, validateRodEdits } from './rodEvidence'
 import RuleReview from './RuleReview'
 import ScenarioTools from './ScenarioTools'
 import KnowledgeTransfer from './KnowledgeTransfer'
@@ -50,6 +52,7 @@ const labelFor = { needs_input: '待补事实', blocked: '待有效依据', elig
 type Task = { part: PartSpec; kind: CardKind }
 type FactCandidate = Candidate & { pendingFacts?: PendingDrawingFacts; factsConfirmed?: boolean }
 type Dialog =
+  | (Task & { type: 'rod' })
   | (Task & { type: 'fact'; fields: string[] })
   | (BatchHold & { type: 'hold' })
   | (Task & { type: 'rule'; entry: SourceEntry; related: SourceEntry[]; lookup: string })
@@ -333,6 +336,7 @@ export default function IndustrialWorkbench() {
               name: row.name,
               drawingNumber: row.drawingNumber,
               source: drawingSourceRef(row),
+              ...(row.drawingNotes ? { drawingNotes: row.drawingNotes } : {}),
               drawingRevision: row.revision || '',
               ...(row.facts?.length ? { pendingFacts: { partId: part.id, drawing: row }, factsConfirmed: false } : {}),
             })
@@ -519,7 +523,21 @@ export default function IndustrialWorkbench() {
     )
     if (prompt) {
       const first = result.held.find((h) => h.fields.length) || result.held[0]
-      if (first) setDialog(first.fields.length ? { ...first, type: 'fact' } : { ...first, type: 'hold' })
+      if (first) {
+        const rest = first.fields.filter((f) => !rodFields.includes(f))
+        if (
+          isRod(first.part.name, first.kind) &&
+          !rest.length &&
+          (first.fields.length || first.issues.some((i) => /挂载库|挂载知识库/.test(i)))
+        )
+          setDialog({ ...first, type: 'rod' })
+        else
+          setDialog(
+            first.fields.length
+              ? { ...first, fields: isRod(first.part.name, first.kind) ? rest : first.fields, type: 'fact' }
+              : { ...first, type: 'hold' },
+          )
+      }
     }
   }
   const produce = (task: Task) => run('正在核验单卡', () => advanceCurrent({ partId: task.part.id, kind: task.kind }))
@@ -550,6 +568,10 @@ export default function IndustrialWorkbench() {
         s.libraryIds.includes(r.libraryId) && rows.some((row) => r.partId === row.part.id && r.cardKind === row.kind),
     )
     const check = await verifySources(matching, searchLibraryEntries)
+    for (const row of rows)
+      if (s.flow && isRod(row.part.name, row.kind)) await checkRodReview(row.part, s.flow, searchLibraryEntries)
+    if (current.current.id !== s.id || current.current.flow !== s.flow)
+      throw new Error('核对期间批次或挂载库已变化，请重试。')
     const verified = matching.filter((r) => check.valid.has(reviewedKey(r)))
     if (
       check.notes.length ||
@@ -669,8 +691,8 @@ export default function IndustrialWorkbench() {
             text: !s.drawings.length
               ? '尚未附上图纸。请用附件按钮选择 PDF 图纸或 JSON 清单。'
               : !s.scene
-              ? '请先选工控场景，再核对候选件、卡型及排除理由。'
-              : '范围尚未核定。请核对候选件、卡型、图面出处以及排除理由后执行。',
+                ? '请先选工控场景，再核对候选件、卡型及排除理由。'
+                : '范围尚未核定。请核对候选件、卡型、图面出处以及排除理由后执行。',
             actions: s.scene ? ['scope'] : ['binding', 'scope'],
           })
           openAction(s.scene ? 'scope' : 'binding')
@@ -726,8 +748,8 @@ export default function IndustrialWorkbench() {
           text: hits.length
             ? '问答服务未完成，已改为读取所选库原文。'
             : failed
-            ? '所选库查询失败。请检查引擎连接或进入知识库查看条目。'
-            : '未找到可核对的原文，未生成回答。',
+              ? '所选库查询失败。请检查引擎连接或进入知识库查看条目。'
+              : '未找到可核对的原文，未生成回答。',
           sources: hits,
           libraryIds: [...s.libraryIds],
           actions: ['knowledge', 'binding'],
@@ -906,8 +928,8 @@ export default function IndustrialWorkbench() {
                   ? sessionName(session)
                   : '工艺对话'
                 : view === 'knowledge'
-                ? '知识库管理'
-                : '萃取任务记录'}
+                  ? '知识库管理'
+                  : '萃取任务记录'}
             </h1>
           </div>
           <div className={styles.actions}>
@@ -1438,8 +1460,8 @@ export default function IndustrialWorkbench() {
                             {stale
                               ? '原文待复核'
                               : ev.status === 'eligible' && routeWarning
-                              ? '待核路线'
-                              : labelFor[ev.status]}
+                                ? '待核路线'
+                                : labelFor[ev.status]}
                           </span>
                         </div>
                         <p>
@@ -1476,8 +1498,22 @@ export default function IndustrialWorkbench() {
                         ))}
                         <div className={styles.actions}>
                           <button onClick={() => searchRules({ part, kind })}>检索本批知识库</button>
-                          {!!ev.missingFields.length && (
-                            <button onClick={() => setDialog({ type: 'fact', part, kind, fields: ev.missingFields })}>
+                          {isRod(part.name, kind) && (
+                            <button onClick={() => setDialog({ type: 'rod', part, kind })}>核对图纸与挂载库字段</button>
+                          )}
+                          {ev.missingFields.some((f) => !isRod(part.name, kind) || !rodFields.includes(f)) && (
+                            <button
+                              onClick={() =>
+                                setDialog({
+                                  type: 'fact',
+                                  part,
+                                  kind,
+                                  fields: ev.missingFields.filter(
+                                    (f) => !isRod(part.name, kind) || !rodFields.includes(f),
+                                  ),
+                                })
+                              }
+                            >
                               补录本件
                             </button>
                           )}
@@ -1488,6 +1524,23 @@ export default function IndustrialWorkbench() {
                           )}
                           {ev.artifactId && !stale && session.records[ev.artifactId] && (
                             <>
+                              {isRod(part.name, kind) && (
+                                <button
+                                  className={styles.primary}
+                                  onClick={() =>
+                                    run('正在核对并导出可编辑工艺卡', async () => {
+                                      const record = session.records[ev.artifactId!]
+                                      const recheck = () => ensureCurrent([record])
+                                      await recheck()
+                                      const { downloadRodWorkbook } = await import('./rodWorkbook')
+                                      await downloadRodWorkbook(record, recheck)
+                                      setMessage('已提交本件 XLSX 下载，请按 A4 横向检查打印版。')
+                                    })
+                                  }
+                                >
+                                  导出可编辑工艺卡（XLSX）
+                                </button>
+                              )}
                               <button onClick={() => printCards([session.records[ev.artifactId!]])}>打印本卡</button>
                               <button
                                 onClick={() =>
@@ -1655,6 +1708,51 @@ export default function IndustrialWorkbench() {
               setDialog(undefined)
               setMessage(errorText(e))
             }
+          }}
+        />
+      )}
+      {dialog?.type === 'rod' && session.flow && (
+        <RodEvidenceDialog
+          part={dialog.part}
+          flow={session.flow}
+          search={searchLibraryEntries}
+          onClose={() => setDialog(undefined)}
+          onSave={(snap, edits, originals) => {
+            const s = current.current
+            let flow = s.flow
+            if (!flow || snap.binding !== rodBinding(flow, dialog.part)) {
+              setDialog(undefined)
+              setMessage('会话、图纸或挂载库已变化，请重新核对。')
+              return
+            }
+            const error = validateRodEdits(snap, originals, edits)
+            if (error) {
+              setMessage(error)
+              return
+            }
+            for (const [field, edit] of Object.entries(edits))
+              flow = setPartFact(flow, dialog.part.id, field, edit.value, edit.source)
+            const notes = Object.fromEntries(
+              Object.entries(edits)
+                .filter(([, e]) => e.decision.trim())
+                .map(([k, e]) => [k, e.decision.trim()]),
+            )
+            flow = {
+              ...flow,
+              rodReviews: {
+                ...flow.rodReviews,
+                [dialog.part.id]: {
+                  binding: snap.binding,
+                  signature: snap.signature,
+                  originals,
+                  notes,
+                  evidence: snap.hits,
+                },
+              },
+            }
+            commit({ ...s, flow })
+            setDialog(undefined)
+            void resumePart(dialog.part.id)
           }}
         />
       )}

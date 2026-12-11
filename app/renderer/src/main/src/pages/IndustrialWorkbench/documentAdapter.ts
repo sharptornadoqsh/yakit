@@ -14,6 +14,7 @@ export interface DrawingCandidate {
   name: string
   page: number
   sourceName: string
+  drawingNotes?: string
   revision?: string
   facts?: DrawingFact[]
 }
@@ -195,10 +196,11 @@ export async function identifyDrawing(file: File): Promise<DrawingCandidate[]> {
   ).industrialDesktop
   if (!desktop?.identifyDrawing)
     throw new Error('此环境没有离线 PDF 识别能力，请导入含 name、drawingNumber、sourceName、page 的 JSON 清单。')
-  return (await desktop.identifyDrawing(file)).map(({ name, drawingNumber, sourceName, page }) => ({
+  return (await desktop.identifyDrawing(file)).map(({ name, drawingNumber, sourceName, page, drawingNotes }) => ({
     name,
     drawingNumber,
     sourceName,
     page,
+    ...(drawingNotes ? { drawingNotes } : {}),
   }))
 }

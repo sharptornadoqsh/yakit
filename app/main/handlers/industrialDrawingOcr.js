@@ -40,6 +40,7 @@ for ($n = 0; $n -lt $pdf.PageCount; $n++) {
     $left = 0.58; $top = 0.76; $width = 2000
     if ($page.Size.Height -gt $page.Size.Width) { $left = 0.31; $top = 0.60; $width = 1450 }
     if ($retry.Count -gt 0) { $left = 0.35; $top = 0.55; $width = 1700 }
+    if ($env:INDUSTRIAL_ROD_DETAIL -eq '1') { $left = 0; $top = 0.56; $width = 1800 }
     $rect.X = $page.Size.Width * $left; $rect.Y = $page.Size.Height * $top
     $rect.Width = $page.Size.Width * (1-$left); $rect.Height = $page.Size.Height * (1-$top)
     $opts.SourceRect = $rect; $opts.DestinationWidth = $width

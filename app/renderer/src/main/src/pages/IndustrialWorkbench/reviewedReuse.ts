@@ -60,6 +60,10 @@ export async function reusableRules(
           current.libraryIds.includes(r.libraryId) &&
           r.cardKind === kind &&
           !r.image &&
+          !r.operation?.machine &&
+          !r.operation?.labor &&
+          !r.operation?.outside &&
+          !r.operation?.drawingCheck &&
           !r.time?.value &&
           (r.role === 'format' || (r.time?.mode === 'not_applicable' && r.sketch?.mode === 'not_applicable')),
       )
