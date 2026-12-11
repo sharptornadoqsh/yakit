@@ -206,9 +206,7 @@ describe('工艺卡栏目与封装', () => {
   it('复开真实模板导出的多页工艺卡：原生单元格、页码、打印区、真实 SVG 与同框预览', async () => {
     const bytes = await buildRodWorkbook(
       card(),
-      readFileSync(
-        join(process.cwd(), 'app/renderer/src/main/src/pages/IndustrialWorkbench/assets/rod-process-card.xlsx'),
-      ),
+      readFileSync(join(__dirname, '../assets/rod-process-card.xlsx')),
       async () => ({
         png: process.env.INDUSTRIAL_TEST_PREVIEW
           ? 'data:image/png;base64,' + readFileSync(process.env.INDUSTRIAL_TEST_PREVIEW).toString('base64')
