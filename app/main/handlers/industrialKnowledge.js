@@ -308,6 +308,7 @@ function register(win, getClient) {
     {
       directory: path.join(app.getPath('userData'), 'industrial-knowledge'),
       safeStorage,
+      resolveProxy: (url) => win.webContents.session.resolveProxy(url),
       onProgress(job) {
         if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('industrial-job-changed', job)
       },

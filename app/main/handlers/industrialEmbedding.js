@@ -5,8 +5,10 @@ const net = require('node:net')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
+const { HttpsProxyAgent } = require('hpagent')
 
 const ENGINE_PROFILE = createHash('sha256').update('industrial:engine-managed:v1').digest('hex')
+const SILICONFLOW_EMBEDDINGS = 'https://api.siliconflow.cn/v1/embeddings'
 const emptySettings = {
   mode: 'unconfigured',
   baseUrl: '',
@@ -55,34 +57,62 @@ function serviceNetwork(ip) {
     ? 'https'
     : ''
 }
-async function modelTarget(u, lookup = dns.lookup) {
-  const host = u.hostname.replace(/^\[|\]$/g, '')
+async function resolveWithin(action, message) {
   let timer
-  let rows
   try {
-    rows = net.isIP(host)
-      ? [{ address: host, family: net.isIP(host) }]
-      : await Promise.race([
-          lookup(host, { all: true }),
-          new Promise((_, fail) => {
-            timer = setTimeout(() => fail(new Error()), 5000)
-          }),
-        ])
+    return await Promise.race([
+      action(),
+      new Promise((_, fail) => {
+        timer = setTimeout(fail, 5000)
+      }),
+    ])
   } catch {
-    throw new Error('模型服务域名解析失败或超时。')
+    throw new Error(message)
   } finally {
     clearTimeout(timer)
   }
+}
+
+function localSystemProxy(rules) {
+  const first = String(rules).split(';', 1)[0].trim()
+  if (first === 'DIRECT') return null
+  const local = /^PROXY\s+(127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})$/i.exec(first)
+  if (!local || Number(local[2]) > 65535) {
+    throw new Error('嵌入服务的系统代理须为本机 HTTP 代理，请核对代理类型和端口。')
+  }
+  return { protocol: 'http:', hostname: local[1] === '[::1]' ? '::1' : '127.0.0.1', port: Number(local[2]) }
+}
+
+async function modelTarget(u, lookup = dns.lookup, resolveProxy) {
+  const host = u.hostname.replace(/^\[|\]$/g, '')
+  const rows = net.isIP(host)
+    ? [{ address: host, family: net.isIP(host) }]
+    : await resolveWithin(() => lookup(host, { all: true }), '模型服务域名解析失败或超时。')
   const network = rows?.length && serviceNetwork(rows[0].address)
-  if (!network || rows.some((r) => serviceNetwork(r.address) !== network))
-    throw new Error('嵌入服务解析到保留地址或混合网络，请核对服务地址。')
+  const uniform = network && rows.every((r) => serviceNetwork(r.address) === network)
+  if (resolveProxy && u.href === SILICONFLOW_EMBEDDINGS) {
+    const virtual = rows?.length && rows.every(({ address }) => net.isIPv4(address) && /^198\.(18|19)\./.test(address))
+    if (virtual || (uniform && network === 'https')) {
+      const rules = await resolveWithin(
+        () => resolveProxy(u.href),
+        '读取系统代理失败或超时，请检查 Clash 的系统代理设置。',
+      )
+      // 系统决定首选路径；隧道只接收固定的 HTTPS 目标域名，虚拟 IP 不用于拨号。
+      const proxy = localSystemProxy(rules)
+      if (proxy) return { network: 'https', proxy }
+      if (virtual) {
+        throw new Error('嵌入服务解析到保留的虚拟地址，但系统选择了直连。请开启 Clash 系统代理或使用真实 DNS。')
+      }
+    }
+  }
+  if (!uniform) throw new Error('嵌入服务解析到保留地址或混合网络，请核对服务地址。')
   if (network === 'https' && u.protocol !== 'https:') throw new Error('远程嵌入服务请使用 HTTPS。')
   return { ...(rows.find((r) => r.family === 4) || rows[0]), network }
 }
 
-/** 直接连接本次已检验的地址，保留原 Host 与 TLS 主机名；不使用系统代理、不跟随重定向。 */
-async function embeddingJson(url, payload, key, network) {
-  const target = await modelTarget(url)
+/** 每次发送前重新选择路由；只有直连使用校验过的 IP，代理隧道内仍验证服务证书。 */
+async function embeddingJson(url, payload, key, network, resolveProxy) {
+  const target = await modelTarget(url, dns.lookup, resolveProxy)
   if (target.network !== network) throw new Error('嵌入服务的网络位置已变化，请重新核对配置和索引绑定。')
   const bytes = Buffer.from(JSON.stringify(payload))
   if (bytes.length > 8 * 1024 * 1024) throw new Error('单次模型输入过大，请减小切片。')
@@ -94,9 +124,17 @@ async function embeddingJson(url, payload, key, network) {
         port: url.port || (tls ? 443 : 80),
         path: url.pathname,
         method: 'POST',
-        agent: false,
-        autoSelectFamily: false,
-        lookup: (_name, options, cb) => (options.all ? cb(null, [target]) : cb(null, target.address, target.family)),
+        ...(target.proxy
+          ? {
+              agent: new HttpsProxyAgent({ proxy: target.proxy, timeout: 30000, keepAlive: false }),
+              servername: url.hostname,
+              rejectUnauthorized: true,
+            }
+          : {
+              agent: false,
+              autoSelectFamily: false,
+              lookup: (_name, options, cb) => (options.all ? cb(null, [target]) : cb(null, target.address, target.family)),
+            }),
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': bytes.length,
@@ -142,6 +180,8 @@ async function embeddingJson(url, payload, key, network) {
         new Error(
           ['模型服务连接或响应超时。', '模型响应过大。'].includes(err.message)
             ? err.message
+            : target.proxy
+            ? '通过本机系统代理连接嵌入服务失败，请检查代理连接和 TLS 证书。'
             : '连接模型服务失败，请检查地址、端口或 TLS 证书。',
         ),
       ),
@@ -167,7 +207,7 @@ function publicProfile(p) {
   }
 }
 
-function createEmbeddingService({ directory, safeStorage }) {
+function createEmbeddingService({ directory, safeStorage, resolveProxy }) {
   const file = path.join(directory, 'embedding-profiles-v1.json')
   let serial = Promise.resolve()
   async function read() {
@@ -231,7 +271,7 @@ function createEmbeddingService({ directory, safeStorage }) {
     else {
       if (params?.mode !== 'custom') throw new Error('请选择引擎默认或自定义嵌入服务。')
       const u = endpoint(params.baseUrl, 'embeddings')
-      const { network } = await modelTarget(u)
+      const { network } = await modelTarget(u, dns.lookup, resolveProxy)
       if (
         typeof params.model !== 'string' ||
         !params.model.trim() ||
@@ -276,7 +316,13 @@ function createEmbeddingService({ directory, safeStorage }) {
           input.some((t) => typeof t !== 'string' || !t.trim())
         )
           throw new Error('嵌入请求必须提供非空文本。')
-        const r = await embeddingJson(url, { model: p.model, input, encoding_format: 'float' }, key, p.network || 'lan')
+        const r = await embeddingJson(
+          url,
+          { model: p.model, input, encoding_format: 'float' },
+          key,
+          p.network || 'lan',
+          resolveProxy,
+        )
         if (r?.model && r.model !== p.model) throw new Error('服务返回的模型名与所选配置不一致。')
         if (!Array.isArray(r?.data) || r.data.length !== input.length)
           throw new Error('模型返回的向量数量与输入不一致。')

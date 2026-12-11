@@ -62,10 +62,10 @@ function recipeOf(options = {}) {
     throw new Error('构建模式、粒度或标签无效。')
   return { buildMode, granularity, tags: [...new Set(tags.map((t) => t.trim()))] }
 }
-function createKnowledgeRuntime({ directory, safeStorage, onProgress, models, jobs, adapter }, helpers) {
+function createKnowledgeRuntime({ directory, safeStorage, resolveProxy, onProgress, models, jobs, adapter }, helpers) {
   const { rpc, readEntries, validId, PENDING, requireLocalEngine, runFixedPlugin, describeFile, libraryName } = helpers
   const views = libraryViews(rpc, readEntries, validId, PENDING)
-  models ||= createEmbeddingService({ directory, safeStorage })
+  models ||= createEmbeddingService({ directory, safeStorage, resolveProxy })
   jobs ||= createExtractionJobs({ directory: path.join(directory, 'jobs'), onProgress })
   const implementation = () => adapter || require('./industrialEmbeddingAdapter')
   async function config(options = {}) {
